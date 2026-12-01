@@ -2,7 +2,9 @@ using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.LogicalTree;
+using Avalonia.VisualTree;
 using Markdown.Avalonia;
 
 namespace Buddy.App.Chat;
@@ -55,9 +57,35 @@ public sealed class MarkdownView : UserControl
 
         // After the viewer has moved the selection (its handlers run first), before the frame is drawn.
         AddHandler(PointerPressedEvent, (_, _) => SelectionOrder.Fix(_viewer), Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
-        AddHandler(PointerMovedEvent, (_, _) => SelectionOrder.Fix(_viewer), Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(PointerMovedEvent, (_, e) =>
+        {
+            SelectionOrder.Fix(_viewer);
+            RestoreTextCursor(e.Source);
+        }, Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(PointerReleasedEvent, (_, _) => SelectionOrder.Fix(_viewer), Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(KeyUpEvent, (_, _) => SelectionOrder.Fix(_viewer), Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
+    }
+
+    private static readonly Cursor TextCursor = new(StandardCursorType.Ibeam);
+
+    /// <summary>
+    /// Leaving a link, the library sets the paragraph's cursor to the arrow (Cursor.Default), which would hide the
+    /// style's text cursor until the next layout: put the text cursor back.
+    /// </summary>
+    private static void RestoreTextCursor(object? source)
+    {
+        for (var visual = source as Avalonia.Visual; visual is not null; visual = visual.GetVisualParent())
+        {
+            if (visual is ColorTextBlock.Avalonia.CTextBlock block)
+            {
+                if (ReferenceEquals(block.Cursor, Cursor.Default))
+                {
+                    block.Cursor = TextCursor;
+                }
+
+                return;
+            }
+        }
     }
 
     /// <summary>

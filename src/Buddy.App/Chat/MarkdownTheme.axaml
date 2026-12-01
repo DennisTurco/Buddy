@@ -143,4 +143,8 @@
         <Setter Property="Foreground" Value="#E8590C" />
         <Setter Property="SelectionBrush" Value="#55F2B544" />
     </Style>
+    <!-- The text can be selected and copied: text cursor (links switch to the hand themselves, see MarkdownView). -->
+    <Style Selector="ctxt|CTextBlock">
+        <Setter Property="Cursor" Value="IBeam" />
+    </Style>
 </Styles>

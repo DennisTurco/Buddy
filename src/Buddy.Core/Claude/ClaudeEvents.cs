@@ -13,7 +13,11 @@ public sealed record ClaudeTextDelta(string Text) : ClaudeEvent;
 public sealed record ClaudeToolUse(string ToolName, string Summary) : ClaudeEvent;
 
 /// <summary>Claude finished answering the last message.</summary>
-public sealed record ClaudeTurnCompleted(bool IsError, string? Result, decimal? CostUsd, string? SessionId) : ClaudeEvent;
+public sealed record ClaudeTurnCompleted(bool IsError, string? Result, decimal? CostUsd, string? SessionId) : ClaudeEvent
+{
+    /// <summary>The turn's tokens, call by call, to split by what they were spent on; null when nothing was counted.</summary>
+    public TokenMeter? Tokens { get; init; }
+}
 
 /// <summary>The CLI process wrote something to stderr or exited.</summary>
 /// <summary>A plan limit reported by the CLI (rate_limit_event).</summary>

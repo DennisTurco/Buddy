@@ -233,4 +233,8 @@
     <Style Selector="Window.form TabControl.side TabItem /template/ Border#PART_SelectedPipe">
         <Setter Property="IsVisible" Value="False" />
     </Style>
+    <!-- Text that can be selected and copied shows the text cursor (links and buttons inside keep their own). -->
+    <Style Selector="SelectableTextBlock">
+        <Setter Property="Cursor" Value="IBeam" />
+    </Style>
 </Styles>
