@@ -99,6 +99,7 @@ public sealed class ClaudeUsage(TimeProvider clock)
             }
 
             LimitsReadAt = _limits.Count > 0 ? saved?.LimitsReadAt : null;
+            _requests.AddRange(saved?.Requests ?? []);
 
             if (saved is not null && saved.Day == Today)
             {
@@ -114,10 +115,19 @@ public sealed class ClaudeUsage(TimeProvider clock)
         }
     }
 
-    public void AddTurn(decimal cost, string? model = null)
+    public void AddTurn(decimal cost, string? model = null, RequestRecord? request = null)
     {
         lock (_gate)
         {
+            if (request is not null)
+            {
+                _requests.Add(request);
+                if (_requests.Count > KeptRequests)
+                {
+                    _requests.RemoveRange(0, _requests.Count - KeptRequests);
+                }
+            }
+
             var key = ModelKey(model);
             var stat = _models.GetValueOrDefault(key) ?? new ModelStat(0, 0);
             _models[key] = new ModelStat(stat.Turns + 1, stat.Cost + Math.Max(0, cost));
@@ -179,6 +189,14 @@ public sealed class ClaudeUsage(TimeProvider clock)
             + "(con un piano Pro/Max è il prezzo equivalente delle API, non una spesa).",
         };
 
+        var now = clock.GetLocalNow();
+        var split = SplitSince(new DateTimeOffset(now.Date, now.Offset));
+        if (today && split.Tokens > 0)
+        {
+            lines.Add("Dove sono andati oggi: " + string.Join(" · ", Enum.GetValues<TokenUse>()
+                .Select(u => $"{TokenSplit.Label(u).ToLowerInvariant()} {split[u].Cost.ToString("0.00", Italian)} $ ({TokenText(split[u].Tokens)} token)")) + ".");
+        }
+
         var limits = Limits;
         if (limits.Count == 0)
         {
@@ -198,6 +216,14 @@ public sealed class ClaudeUsage(TimeProvider clock)
         return string.Join("\n", lines);
     }
 
+    /// <summary>"12,3k", "1,2M" or "850".</summary>
+    public static string TokenText(long tokens) => tokens switch
+    {
+        >= 1_000_000 => (tokens / 1_000_000m).ToString("0.0", Italian) + "M",
+        >= 1_000 => (tokens / 1_000m).ToString("0.#", Italian) + "k",
+        _ => tokens.ToString(Italian),
+    };
+
     private DateOnly Today => DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
 
     private void Save()
@@ -210,13 +236,15 @@ public sealed class ClaudeUsage(TimeProvider clock)
         try
         {
             List<SavedLimit> limits;
+            List<RequestRecord> requests;
             lock (_gate)
             {
                 limits = _limits.Values.Select(l => new SavedLimit(l.Type, l.Status, l.Utilization, l.ResetsAt, l.Model)).ToList();
+                requests = [.. _requests];
             }
 
             File.WriteAllText(_path, JsonSerializer.Serialize(new Saved(Day, TodayCost, TodayTurns, new Dictionary<string, ModelStat>(_models),
-                new Dictionary<DateOnly, ModelStat>(_days.Where(d => d.Key.DayNumber >= Today.DayNumber - KeptDays)), limits, LimitsReadAt), Json));
+                new Dictionary<DateOnly, ModelStat>(_days.Where(d => d.Key.DayNumber >= Today.DayNumber - KeptDays)), limits, LimitsReadAt, requests), Json));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -224,9 +252,36 @@ public sealed class ClaudeUsage(TimeProvider clock)
     }
 
     private sealed record Saved(DateOnly Day, decimal Cost, int Turns, Dictionary<string, ModelStat>? Models = null,
-        Dictionary<DateOnly, ModelStat>? Days = null, List<SavedLimit>? Limits = null, DateTimeOffset? LimitsReadAt = null);
+        Dictionary<DateOnly, ModelStat>? Days = null, List<SavedLimit>? Limits = null, DateTimeOffset? LimitsReadAt = null,
+        List<RequestRecord>? Requests = null);
 
     private sealed record SavedLimit(string Type, string Status, double? Utilization, DateTimeOffset? ResetsAt, string? Model);
+
+    /// <summary>How many requests are kept, one by one, for the Costi page.</summary>
+    public const int KeptRequests = 500;
+
+    private readonly List<RequestRecord> _requests = [];
+
+    /// <summary>The last <see cref="KeptRequests"/> requests to Claude, oldest first.</summary>
+    public IReadOnlyList<RequestRecord> Requests
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _requests];
+            }
+        }
+    }
+
+    /// <summary>The split of the requests made from <paramref name="since"/> on.</summary>
+    public TokenSplit SplitSince(DateTimeOffset since)
+    {
+        lock (_gate)
+        {
+            return _requests.Where(r => r.At >= since).Aggregate(TokenSplit.Empty, (sum, r) => sum.Plus(r.Split));
+        }
+    }
 
     /// <summary>How many days of spending are kept for the Costi and Settimana pages.</summary>
     public const int KeptDays = 120;
@@ -275,6 +330,52 @@ public sealed class ClaudeUsage(TimeProvider clock)
     /// <summary>"~0,15 $ a turno" for the model, or "" when there is no estimate yet.</summary>
     public string AverageText(string? model) =>
         AverageTurnCost(model) is { } average ? $"~{average.ToString("0.00", Italian)} $ a turno" : "";
+}
+
+/// <summary>
+/// One request to Claude, as it was tracked: when, what you asked (shortened), the model, the turn's cost and time,
+/// the API calls it took, the raw token counts and their split by <see cref="TokenUse"/>.
+/// </summary>
+public sealed record RequestRecord(
+    DateTimeOffset At,
+    string Request,
+    string Model,
+    decimal Cost,
+    double Seconds,
+    int Calls,
+    long InputTokens,
+    long CacheWriteTokens,
+    long CacheReadTokens,
+    long OutputTokens,
+    TokenSplit Split)
+{
+    /// <summary>The request text kept: one line, at most 160 characters.</summary>
+    public static string Shorten(string request)
+    {
+        var line = string.Join(' ', request.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return line.Length > 160 ? line[..160] + "…" : line;
+    }
+
+    public long TotalTokens => InputTokens + CacheWriteTokens + CacheReadTokens + OutputTokens;
+
+    /// <summary>"contesto 40% · task 35% · vault ↓15% ↑10%", the cost shares; "" when nothing was split.</summary>
+    public string ShortSplit()
+    {
+        var total = Split.Cost > 0 ? Split.Cost : Split.Tokens;
+        if (total <= 0)
+        {
+            return "";
+        }
+
+        string Pct(TokenShare share) => $"{Math.Round((Split.Cost > 0 ? share.Cost : share.Tokens) / total * 100):0}%";
+        var text = $"contesto {Pct(Split.Context)} · task {Pct(Split.Task)}";
+        if (Split.VaultRead.Tokens + Split.VaultWrite.Tokens > 0)
+        {
+            text += $" · vault ↓{Pct(Split.VaultRead)} ↑{Pct(Split.VaultWrite)}";
+        }
+
+        return text;
+    }
 }
 
 /// <summary>

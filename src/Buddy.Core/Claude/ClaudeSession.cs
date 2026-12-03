@@ -20,6 +20,7 @@ public sealed class ClaudeSession : IAsyncDisposable
     private Process? _process;
     private bool _streamedTextSinceLastMessage;
     private int _requestCounter;
+    private TokenMeter? _meter;
 
     public ClaudeSession(IOptions<BuddySettings> options, Func<PermissionRequest, Task<PermissionDecision>> askPermission)
     {
@@ -72,6 +73,7 @@ public sealed class ClaudeSession : IAsyncDisposable
     public Task SendAsync(string text, IReadOnlyList<Chat.AttachedImage>? images = null)
     {
         _streamedTextSinceLastMessage = false;
+        _meter ??= NewMeter();
 
         // Plain string content for text only; a content-block array when images are attached.
         JsonNode content = text;
@@ -247,20 +249,33 @@ public sealed class ClaudeSession : IAsyncDisposable
                 break;
 
             case "stream_event":
-                HandleStreamEvent(root.GetProperty("event"));
+                HandleStreamEvent(root.GetProperty("event"), root.GetString("parent_tool_use_id"));
                 break;
 
             case "assistant":
-                HandleAssistantMessage(root.GetProperty("message"));
+                HandleAssistantMessage(root.GetProperty("message"), root.GetString("parent_tool_use_id"));
+                break;
+
+            case "user":
+                CountToolResults(root);
                 break;
 
             case "result":
                 SessionId = root.GetString("session_id") ?? SessionId;
+                var meter = _meter ?? NewMeter();
+                _meter = null;
+                if (meter.Calls == 0 && root.TryGetProperty("usage", out var total) && total.ValueKind == JsonValueKind.Object)
+                {
+                    // No per-call usage streamed: the whole turn as one call.
+                    meter.CallStarted(null, Tokens(total, "input_tokens"), Tokens(total, "cache_creation_input_tokens"),
+                        Tokens(total, "cache_read_input_tokens"), Tokens(total, "output_tokens"));
+                }
+
                 Raise(new ClaudeTurnCompleted(
                     root.TryGetProperty("is_error", out var isError) && isError.GetBoolean(),
                     root.GetString("result"),
                     root.TryGetProperty("total_cost_usd", out var cost) && cost.ValueKind == JsonValueKind.Number ? cost.GetDecimal() : null,
-                    SessionId));
+                    SessionId) { Tokens = meter.Calls > 0 ? meter : null });
                 break;
 
             case "rate_limit_event" when root.TryGetProperty("rate_limit_info", out var info) && ClaudeRateLimit.Parse(info) is { } limit:
@@ -276,8 +291,50 @@ public sealed class ClaudeSession : IAsyncDisposable
         await Task.CompletedTask;
     }
 
-    private void HandleStreamEvent(JsonElement evt)
+    private TokenMeter NewMeter() =>
+        new(_settings.ProjectPath, string.IsNullOrWhiteSpace(_settings.Claude.WorkingDirectory) ? _settings.ProjectPath : _settings.Claude.WorkingDirectory);
+
+    private static long Tokens(JsonElement usage, string name) =>
+        usage.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetInt64() : 0;
+
+    /// <summary>Tool results sent back to Claude: their size splits the next call's new tokens among the tools.</summary>
+    private void CountToolResults(JsonElement root)
     {
+        if (!root.TryGetProperty("message", out var message) || !message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array)
+        {
+            return;
+        }
+
+        foreach (var block in content.EnumerateArray().Where(b => b.GetString("type") == "tool_result"))
+        {
+            var chars = 0;
+            if (block.TryGetProperty("content", out var result))
+            {
+                chars = result.ValueKind switch
+                {
+                    JsonValueKind.String => result.GetString()!.Length,
+                    JsonValueKind.Array => result.EnumerateArray().Sum(p => p.GetString("text")?.Length ?? (p.GetString("type") == "image" ? 6000 : 0)),
+                    _ => 0,
+                };
+            }
+
+            _meter?.ToolResult(block.GetString("tool_use_id"), chars);
+        }
+    }
+
+    private void HandleStreamEvent(JsonElement evt, string? parentToolUseId = null)
+    {
+        switch (evt.GetString("type"))
+        {
+            case "message_start" when evt.TryGetProperty("message", out var started) && started.TryGetProperty("usage", out var usage):
+                (_meter ??= NewMeter()).CallStarted(parentToolUseId, Tokens(usage, "input_tokens"), Tokens(usage, "cache_creation_input_tokens"),
+                    Tokens(usage, "cache_read_input_tokens"), Tokens(usage, "output_tokens"));
+                return;
+            case "message_delta" when evt.TryGetProperty("usage", out var outputUsage) && outputUsage.TryGetProperty("output_tokens", out _):
+                _meter?.CallOutput(parentToolUseId, Tokens(outputUsage, "output_tokens"));
+                return;
+        }
+
         if (evt.GetString("type") == "content_block_delta"
             && evt.TryGetProperty("delta", out var delta)
             && delta.GetString("type") == "text_delta"
@@ -288,7 +345,7 @@ public sealed class ClaudeSession : IAsyncDisposable
         }
     }
 
-    private void HandleAssistantMessage(JsonElement message)
+    private void HandleAssistantMessage(JsonElement message, string? parentToolUseId = null)
     {
         if (!message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array)
         {
@@ -306,6 +363,7 @@ public sealed class ClaudeSession : IAsyncDisposable
                     break;
                 case "tool_use":
                     var name = block.GetString("name") ?? "?";
+                    _meter?.ToolUsed(parentToolUseId, block.GetString("id"), name, block.TryGetProperty("input", out var input) ? input : default);
                     Raise(new ClaudeToolUse(name, ToolSummary.Describe(name, block.GetProperty("input"))));
                     break;
             }

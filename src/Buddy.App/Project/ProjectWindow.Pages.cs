@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Buddy.Core.Claude;
 using Buddy.Core.Mentor;
 using Buddy.Core.Repo;
 using Buddy.Core.Vault;
@@ -1258,6 +1259,7 @@ public partial class ProjectWindow
                 }
             }
 
+            AppendTokenSplit(header, usage, today, monday, filter);
             header.AppendLine().AppendLine("*Lo storico per giorno e per modello parte da quando il Buddy ha iniziato a registrarlo.*");
         }
 
@@ -1292,6 +1294,66 @@ public partial class ProjectWindow
             $"Quanto hai speso con Claude · {tasks.Count} task con il costo segnato, {total.ToString("0.00", Italian)} $ in tutto",
             header.ToString(), cards, [],
             "Nessun task ha ancora il costo segnato (lo scrive /chiudi nella voce: «costo: 7,22 $»).");
+    }
+
+    /// <summary>
+    /// Where the tokens went (context, task, vault read, vault update), today / this week / everything tracked,
+    /// then the latest requests one by one with the same split.
+    /// </summary>
+    private static void AppendTokenSplit(StringBuilder header, ClaudeUsage usage, DateOnly today, DateOnly monday, string filter)
+    {
+        var requests = usage.Requests;
+        if (requests.Count == 0)
+        {
+            header.AppendLine().AppendLine("*Il dettaglio per richiesta (contesto, task, vault) parte dalla prossima risposta di Claude.*");
+            return;
+        }
+
+        static DateTimeOffset Start(DateOnly day) => new(day.ToDateTime(TimeOnly.MinValue), TimeZoneInfo.Local.GetUtcOffset(day.ToDateTime(TimeOnly.MinValue)));
+        var periods = new (string Label, TokenSplit Split)[]
+        {
+            ("Oggi", usage.SplitSince(Start(today))),
+            ("Settimana", usage.SplitSince(Start(monday))),
+            ($"Ultime {requests.Count} richieste", usage.SplitSince(DateTimeOffset.MinValue)),
+        };
+        static string Cell(TokenShare share, TokenSplit of) =>
+            $"{share.Cost.ToString("0.00", Italian)} $ · {ClaudeUsage.TokenText(share.Tokens)}"
+            + (of.Cost > 0 ? $" · {Math.Round(share.Cost / of.Cost * 100):0}%" : "");
+
+        header.AppendLine().AppendLine("### Dove vanno i token")
+            .AppendLine($"| Voce | {string.Join(" | ", periods.Select(p => p.Label))} |")
+            .AppendLine($"|---|{string.Concat(periods.Select(_ => "---|"))}");
+        foreach (var use in Enum.GetValues<TokenUse>())
+        {
+            header.AppendLine($"| {TokenSplit.Label(use)} | {string.Join(" | ", periods.Select(p => Cell(p.Split[use], p.Split)))} |");
+        }
+
+        header.AppendLine($"| **Totale** | {string.Join(" | ", periods.Select(p => $"**{p.Split.Cost.ToString("0.00", Italian)} $** · {ClaudeUsage.TokenText(p.Split.Tokens)}"))} |")
+            .AppendLine()
+            .AppendLine("*Lettura contesto: istruzioni, CLAUDE.md, skill, conversazione e messaggio letti all'inizio. Esecuzione task: codice letto, comandi, "
+                        + "ragionamento e risposta. Lettura e aggiornamento vault: note del progetto lette o scritte. A ogni passo Claude rilegge tutta la "
+                        + "conversazione: quelle riletture sono contate a chi le ha portate dentro. I costi sono una stima ripartita sul costo vero del turno.*");
+
+        var shown = requests.AsEnumerable().Reverse()
+            .Where(r => filter.Length == 0 || r.Request.Contains(filter, StringComparison.CurrentCultureIgnoreCase))
+            .Take(30).ToList();
+        if (shown.Count == 0)
+        {
+            return;
+        }
+
+        header.AppendLine().AppendLine("### Ultime richieste")
+            .AppendLine("| Quando | Richiesta | Modello | Passi | Contesto | Task | Vault ↓ | Vault ↑ | Totale |")
+            .AppendLine("|---|---|---|---|---|---|---|---|---|");
+        foreach (var r in shown)
+        {
+            var local = r.At.ToLocalTime();
+            var when = DateOnly.FromDateTime(local.DateTime) == today ? local.ToString("HH:mm", Italian) : local.ToString("d MMM HH:mm", Italian);
+            var text = r.Request.Replace("|", "/").Replace("`", "").Replace("*", "").Replace("[", "(").Replace("]", ")");
+            string Part(TokenShare share) => share.Tokens == 0 ? "–" : $"{share.Cost.ToString("0.000", Italian)} $ · {ClaudeUsage.TokenText(share.Tokens)}";
+            header.AppendLine($"| {when} | {(text.Length > 70 ? text[..70] + "…" : text)} | {r.Model} | {r.Calls} | {Part(r.Split.Context)} | {Part(r.Split.Task)} | "
+                              + $"{Part(r.Split.VaultRead)} | {Part(r.Split.VaultWrite)} | **{r.Cost.ToString("0.000", Italian)} $** · {ClaudeUsage.TokenText(r.TotalTokens)} · {r.Seconds:0}s |");
+        }
     }
 
     private static string Bar(decimal value, decimal full)

@@ -1359,8 +1359,11 @@ public sealed partial class Conversation : INotifyPropertyChanged, IAsyncDisposa
                     // total_cost_usd is the running total of the CLI process, not of this turn.
                     var cost = total >= _sessionCost ? total - _sessionCost : total;
                     _sessionCost = total;
-                    _usage.AddTurn(cost, _claude?.ModelOverride ?? _options.Value.Claude.Model);
-                    Entries.Add(new ChatEntry(Speaker.System, $"costo turno: ${cost:0.000} · {_usage.ShortText()}"));
+                    var model = _claude?.ModelOverride ?? _options.Value.Claude.Model;
+                    var request = done.Tokens is { } meter ? TrackedRequest(meter, cost, model) : null;
+                    _usage.AddTurn(cost, model, request);
+                    var split = request?.ShortSplit() is { Length: > 0 } parts ? $" ({parts})" : "";
+                    Entries.Add(new ChatEntry(Speaker.System, $"costo turno: ${cost:0.000}{split} · {_usage.ShortText()}"));
                     CheckBudget();
                 }
 
@@ -1541,6 +1544,14 @@ public sealed partial class Conversation : INotifyPropertyChanged, IAsyncDisposa
     }
 
     private DateOnly? _budgetWarned;
+
+    /// <summary>The finished turn as a tracked request: the tokens it took, split by what they went on.</summary>
+    private RequestRecord TrackedRequest(TokenMeter meter, decimal cost, string? model)
+    {
+        var (input, cacheWrite, cacheRead, output) = meter.Totals;
+        return new RequestRecord(DateTimeOffset.Now, RequestRecord.Shorten(_turnRequest), string.IsNullOrWhiteSpace(model) ? "predefinito" : model.Trim(),
+            cost, Math.Round(Stopwatch.GetElapsedTime(_turnStarted).TotalSeconds, 1), meter.Calls, input, cacheWrite, cacheRead, output, meter.Finish(cost));
+    }
 
     /// <summary>Once a day, past the budget: says so and offers a lighter model (unless already on the lightest).</summary>
     private void CheckBudget()
