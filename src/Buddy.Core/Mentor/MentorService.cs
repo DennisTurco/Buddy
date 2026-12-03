@@ -26,7 +26,7 @@ public interface IActivityMonitor
 /// Also handles the manual commands (/checkin, /checkout, /pillola, /ripasso, /chiacchiera, /retro, /focus,
 /// /andamento) and keeps the weekly counters shown in the trends.
 /// </summary>
-public sealed class MentorService : IDisposable
+public sealed partial class MentorService : IDisposable
 {
     /// <summary>Closes /mentore, after the list of the mentor's commands.</summary>
     private const string CommandsFooter = "Pillole, ripassi e chiacchierate stanno in una chat a parte (☕ in alto), fuori da quella di lavoro.";
@@ -79,6 +79,7 @@ public sealed class MentorService : IDisposable
         RegisterCommands();
         _conversation.ApproachGiven += (action, approach) => _ = SaveApproachAsync(action, approach);
         _conversation.TaskActionRun += OnTaskDelegated;
+        _conversation.ConversationClosed += OnConversationClosed;
     }
 
     private MentorSettings Settings => _settings.Mentor;
@@ -588,16 +589,18 @@ public sealed class MentorService : IDisposable
             }
         }
 
-        var (applied, proposed, actions) = ApplyCardChanges(findings.Changes, peopleFile, "di questo episodio");
+        var (applied, proposed, actions) = ApplyCardChanges(findings.Changes, peopleFile, "di questo episodio",
+            $"episodio «{episode.Title}»", "episodio", episode.Date);
 
         try
         {
-            Episodes.Update(EpisodesPath, episode.Key, e => e with
-            {
-                AboutMe = findings.AboutMe.Length > 0 ? findings.AboutMe : e.AboutMe,
-                Lesson = findings.Lesson.Length > 0 ? findings.Lesson : e.Lesson,
-                Changes = [.. e.Changes, .. applied.Select(a => $"{Today} (automatica) {a}")],
-            });
+            AiChanges.Write(EpisodesPath, $"episodio «{episode.Title}»", "analisi dell'episodio: su di te, da ricordare, modifiche alle schede",
+                () => Episodes.Update(EpisodesPath, episode.Key, e => e with
+                {
+                    AboutMe = findings.AboutMe.Length > 0 ? findings.AboutMe : e.AboutMe,
+                    Lesson = findings.Lesson.Length > 0 ? findings.Lesson : e.Lesson,
+                    Changes = [.. e.Changes, .. applied.Select(a => $"{Today} (automatica) {a}")],
+                }));
         }
         catch (IOException ex)
         {
@@ -805,12 +808,13 @@ public sealed class MentorService : IDisposable
 
         try
         {
-            return Episodes.Update(EpisodesPath, reflection.EpisodeKey, e =>
-            {
-                // An unusable answer leaves the fields as the last filling wrote them.
-                var filled = fields is { } f ? EpisodeReflection.WithFields(e, original, f.Reaction, f.Outcome) : e;
-                return summary is null ? filled : filled with { Lesson = summary };
-            });
+            return AiChanges.Write(EpisodesPath, $"riflessione sull'episodio «{original.Title}»", "come hai reagito, com'è finita, da ricordare",
+                () => Episodes.Update(EpisodesPath, reflection.EpisodeKey, e =>
+                {
+                    // An unusable answer leaves the fields as the last filling wrote them.
+                    var filled = fields is { } f ? EpisodeReflection.WithFields(e, original, f.Reaction, f.Outcome) : e;
+                    return summary is null ? filled : filled with { Lesson = summary };
+                })).Result;
         }
         catch (IOException ex)
         {
@@ -830,7 +834,8 @@ public sealed class MentorService : IDisposable
 
         try
         {
-            return Episodes.Update(EpisodesPath, parts[0], e => e with { Lesson = parts[1] }) is { } saved
+            return AiChanges.Write(EpisodesPath, $"riflessione sull'episodio «{parts[0]}»", $"da ricordare: {parts[1]}",
+                       () => Episodes.Update(EpisodesPath, parts[0], e => e with { Lesson = parts[1] })).Result is { } saved
                 ? $"💾 Salvato in «{saved.Title}»: te lo ripropongo quando ti ricapita con {(saved.People.Count > 0 ? string.Join(", ", saved.People) : "loro")}."
                 : $"Non trovo più l'episodio «{parts[0]}» in {Episodes.FileName}.";
         }
@@ -909,8 +914,10 @@ public sealed class MentorService : IDisposable
     /// The changes an analysis found for the people's cards (an episode, a call): the important ones are made at once,
     /// each with a button to undo it; the others become proposals with a button to make them.
     /// </summary>
+    /// <param name="logSource">Where the changes come from, for the log of the AI's changes ("call «Rilascio»").</param>
+    /// <param name="stampSource">The word dating what is written in the lists ("call" → "_(call 2026-11-20)_").</param>
     private (List<string> Applied, List<string> Proposed, List<ChatAction> Actions) ApplyCardChanges(
-        IEnumerable<CardChange> changes, string peopleFile, string source)
+        IEnumerable<CardChange> changes, string peopleFile, string source, string logSource, string stampSource, DateOnly day)
     {
         var peoplePath = File.Exists(peopleFile) ? peopleFile : null;
         var applied = new List<string>();
@@ -918,17 +925,25 @@ public sealed class MentorService : IDisposable
         var proposed = new List<string>();
         foreach (var change in changes)
         {
+            // What goes in a list (notes, how to communicate, what they do) says where it comes from and when.
+            var value = change.Field is "note" or "come comunicare" or "si occupa di" && change.Mode != "togli"
+                ? DatedFacts.Stamp(change.Value, stampSource, day == DateOnly.MinValue ? DateOnly.FromDateTime(Now) : day)
+                : change.Value;
             if (change.Important && peoplePath is not null
-                && People.ApplyChange(peoplePath, change.Person, change.Field, change.Mode, change.Value) is { } done)
+                && AiChanges.Write(peoplePath, logSource, $"{change.Person} · {change.Field}: {change.Value}",
+                    () => People.ApplyChange(peoplePath, change.Person, change.Field, change.Mode, value)) is ({ } done, var logged))
             {
                 applied.Add(EpisodeAnalysis.Describe(change, done.Before));
-                actions.Add(new ChatAction($"↩ Annulla: {change.Person} · {change.Field}", EpisodeAnalysis.UndoCommand(change, done.Before),
-                    $"Rimette la scheda com'era prima {source}"));
+                actions.Add(logged is not null
+                    ? new ChatAction($"↶ Annulla: {change.Person} · {change.Field}", $"{UndoAiCommand} {logged.Id}",
+                        $"Rimette la scheda com'era prima {source} (anche dalla pagina 🤖 Modifiche dell'AI)")
+                    : new ChatAction($"↩ Annulla: {change.Person} · {change.Field}", EpisodeAnalysis.UndoCommand(change, done.Before),
+                        $"Rimette la scheda com'era prima {source}"));
             }
             else if (!change.Important)
             {
                 proposed.Add(EpisodeAnalysis.Describe(change));
-                actions.Add(new ChatAction($"✅ {change.Person} · {change.Field}", EpisodeAnalysis.Command(change.Person, change.Field, change.Mode, change.Value),
+                actions.Add(new ChatAction($"✅ {change.Person} · {change.Field}", EpisodeAnalysis.Command(change.Person, change.Field, change.Mode, value),
                     "Scrive questa modifica nella scheda della persona"));
             }
         }
@@ -972,7 +987,8 @@ public sealed class MentorService : IDisposable
             {
                 var known = File.Exists(peopleFile) ? People.Find(People.Parse(File.ReadAllText(peopleFile)), name) : null;
                 if (call.Date != DateOnly.MinValue && known is not null && (known.LastContact is not { } last || last < call.Date)
-                    && People.MarkContacted(peopleFile, known.Name, call.Date) is not null)
+                    && AiChanges.Write(peopleFile, $"call «{call.Title}»", $"{known.Name} sentita il {call.Date:yyyy-MM-dd}",
+                        () => People.MarkContacted(peopleFile, known.Name, call.Date)).Result is not null)
                 {
                     heard.Add(known.Name);
                 }
@@ -1014,7 +1030,7 @@ public sealed class MentorService : IDisposable
             }
         }
 
-        var (applied, proposed, actions) = ApplyCardChanges(findings.Changes, peopleFile, "di questa call");
+        var (applied, proposed, actions) = ApplyCardChanges(findings.Changes, peopleFile, "di questa call", $"call «{call.Title}»", "call", call.Date);
         if (applied.Count > 0)
         {
             text.AppendLine().AppendLine("**Schede aggiornate** (cosa importante):").AppendLine(string.Join("\n", applied.Select(a => "- " + a)));
@@ -1047,7 +1063,8 @@ public sealed class MentorService : IDisposable
     {
         try
         {
-            return People.EnsureExists(peopleFile, name, source, DateOnly.FromDateTime(Now), role, description);
+            return AiChanges.Write(peopleFile, source, $"aggiunta a {People.Note}: {name.Trim()}",
+                () => People.EnsureExists(peopleFile, name, source, DateOnly.FromDateTime(Now), role, description)).Result;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -1115,7 +1132,9 @@ public sealed class MentorService : IDisposable
 
         try
         {
-            return People.ApplyChange(Path.Combine(_settings.ProjectPath, note.RelativePath), person, field, mode, value) is { } done
+            var path = Path.Combine(_settings.ProjectPath, note.RelativePath);
+            return AiChanges.Write(path, "proposta accettata in chat", $"{person} · {field}: {DatedFacts.Strip(value)}",
+                       () => People.ApplyChange(path, person, field, mode, value)).Result is { } done
                 ? $"👥 Scheda di **{done.Person.Display}** aggiornata ({field})."
                 : $"Niente da cambiare nella scheda di «{person}» ({field}): forse è già così, o il campo non si può modificare.";
         }
@@ -1414,7 +1433,7 @@ public sealed class MentorService : IDisposable
 
             try
             {
-                ProfileReports.Add(path, report);
+                AiChanges.Write(path, "resoconto del profilo", $"nuovo resoconto in {ProfileReports.FileName}", () => ProfileReports.Add(path, report));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -1589,6 +1608,7 @@ public sealed class MentorService : IDisposable
                 _conversation.PostMentor(ChangeCardCommand(call.Rest));
                 return Task.CompletedTask;
             });
+        RegisterMemoryCommands();
         Add("/mentore", "i comandi del mentore", _ =>
         {
             _conversation.PostMentor($"Mentore:\n{commands.Help(CommandGroup.Mentor)}\n{CommandsFooter}");

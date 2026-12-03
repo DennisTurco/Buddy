@@ -1,0 +1,1 @@
+Ti ha appena scritto, per fare due chiacchiere: «{{topic}}». Rispondigli in modo naturale e amichevole (se ti chiede di scegliere tu un argomento, scegline uno dai suoi interessi o dal profilo) e chiudi con UNA domanda per far andare avanti la conversazione. Niente lavoro, a meno che non sia lui a parlarne.

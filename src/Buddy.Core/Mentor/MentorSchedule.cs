@@ -69,6 +69,9 @@ public sealed class MentorState
     /// <summary>Episodes («data · titolo») the mentor already offered to reflect on: offered once each.</summary>
     public List<string> ReflectionsOffered { get; set; } = [];
 
+    /// <summary>Conversations already read for what to remember (their ids): read once each, also when reopened.</summary>
+    public List<string> ConversationsRemembered { get; set; } = [];
+
     /// <summary>The last day a reflection was offered: at most one a day.</summary>
     public DateOnly? ReflectionOfferedOn { get; set; }
 

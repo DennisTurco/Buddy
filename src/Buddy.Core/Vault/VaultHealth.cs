@@ -26,10 +26,20 @@ public static class VaultHealth
 
     /// <param name="elsewhere">Note titles in the rest of the Obsidian vault: Obsidian resolves links there too.</param>
     /// <param name="projectPath">The project folder: images in its Allegati folder that no note embeds are reported.</param>
+    /// <param name="staleFactDays">Facts the AI wrote more than these days ago are listed to confirm again (0: not checked).</param>
     public static IReadOnlyList<HealthIssue> Check(ProjectBoard board, NoteGraph graph, IReadOnlyList<ManualTestDoc> checklists, DateOnly today,
-        int max = 8, IReadOnlySet<string>? elsewhere = null, string? projectPath = null)
+        int max = 8, IReadOnlySet<string>? elsewhere = null, string? projectPath = null, int staleFactDays = 0)
     {
         var issues = new List<HealthIssue>();
+
+        // Facts the AI wrote long ago ("_(call 2026-05-20)_"): roles and habits change, check them again.
+        foreach (var fact in DatedFacts.Stale(board.Notes, today, staleFactDays))
+        {
+            var where = fact.Section.Length > 0 ? $"{fact.Section}: " : "";
+            issues.Add(new HealthIssue("🕰",
+                $"Da riconfermare in {Path.GetFileNameWithoutExtension(fact.Note)}: {where}{Short(fact.Text)} ({fact.Source} {fact.Date:yyyy-MM-dd}, {today.DayNumber - fact.Date.DayNumber} giorni fa · /controlla-fatti)",
+                fact.Note));
+        }
 
         // Links to notes not created: the note that links them is the one to fix.
         foreach (var missing in graph.Nodes.Where(n => n.IsMissing && elsewhere?.Contains(n.Title) != true))
@@ -102,8 +112,8 @@ public static class VaultHealth
     }
 
     /// <summary>How many issues there are in all (the list shown is cut at a few).</summary>
-    public static int Count(ProjectBoard board, NoteGraph graph, IReadOnlyList<ManualTestDoc> checklists, DateOnly today) =>
-        Check(board, graph, checklists, today, int.MaxValue).Count;
+    public static int Count(ProjectBoard board, NoteGraph graph, IReadOnlyList<ManualTestDoc> checklists, DateOnly today, int staleFactDays = 0) =>
+        Check(board, graph, checklists, today, int.MaxValue, staleFactDays: staleFactDays).Count;
 
     /// <summary>
     /// Titles of the notes in the Obsidian vault around <paramref name="projectPath"/> (the folder holding ".obsidian"),
@@ -141,6 +151,8 @@ public static class VaultHealth
 
         return titles;
     }
+
+    private static string Short(string text) => text.Length > 70 ? text[..69].TrimEnd() + "…" : text;
 
     private static bool HasDoneWhen(BoardItem item) =>
         item.Details.Any(d => d.Contains("Fatto quando", StringComparison.OrdinalIgnoreCase))

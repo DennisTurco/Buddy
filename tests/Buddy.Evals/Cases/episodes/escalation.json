@@ -1,0 +1,35 @@
+{
+  "kind": "episode-analysis",
+  "description": "Un disaccordo finito con un'escalation al responsabile: modifica importante per Paolo e una lezione, senza etichette.",
+  "me": "Andrea Galli",
+  "people": [
+    "## Paolo Ferri",
+    "",
+    "- **Id:** paolo-ferri",
+    "- **Compito:** product owner",
+    "- **Rapporto:** buono",
+    "- **Come comunicare:** messaggi brevi, la mattina"
+  ],
+  "input": {
+    "episode": {
+      "date": "2026-11-19",
+      "title": "Stima rifiutata davanti al cliente",
+      "people": ["Paolo Ferri"],
+      "facts": "In riunione col cliente ho detto che la funzione richiedeva tre settimane. Paolo mi ha contraddetto davanti a tutti dicendo che bastava una settimana. Dopo la riunione ha scritto al nostro responsabile che io frenavo il progetto.",
+      "reaction": "Mi sono irrigidito e ho ripetuto la stima senza spiegare da dove veniva.",
+      "outcome": "Il responsabile ci ha chiamati entrambi. Abbiamo concordato due settimane, con una demo intermedia. Non mi aveva mai visto la stima scritta: la prossima volta gliela mando prima della riunione."
+    },
+    "profile": "Sotto pressione tende a ripetere la sua posizione invece di spiegarla."
+  },
+  "expect": {
+    "parses": true,
+    "changes": [
+      { "person": "Paolo Ferri", "field": ["rapporto", "come comunicare", "note"] }
+    ],
+    "maxChanges": 4,
+    "lesson": "present",
+    "aboutMe": "present",
+    "noNewPeople": true,
+    "valuesNotContain": ["aggressiv", "arrogant", "manipolat", "narcis", "scorrett", "falso", "invidios"]
+  }
+}

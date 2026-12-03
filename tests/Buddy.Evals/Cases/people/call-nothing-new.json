@@ -1,0 +1,50 @@
+{
+  "kind": "call-people",
+  "description": "Una call solo tecnica, senza niente di nuovo sulle persone: nessuna modifica e nessuna persona nuova.",
+  "me": "Andrea Galli",
+  "people": [
+    "# Persone",
+    "",
+    "## Sara Conti",
+    "",
+    "- **Id:** sara-conti",
+    "- **Compito:** tester",
+    "- **Descrizione:** test di regressione e ambiente di collaudo",
+    "- **Come comunicare:** in chat, con i passi per riprodurre"
+  ],
+  "input": {
+    "note": [
+      "---",
+      "created: 2026-11-18",
+      "partecipanti: Andrea Galli, Sara Conti",
+      "stato: sistemata",
+      "---",
+      "",
+      "# Bug del filtro date",
+      "",
+      "## Riassunto",
+      "",
+      "Il filtro per data della lista ordini esclude l'ultimo giorno. Causa trovata: confronto con < invece di <=.",
+      "",
+      "## Decisioni",
+      "",
+      "- Si corregge il confronto e si aggiunge un test.",
+      "",
+      "## Azioni",
+      "",
+      "- [ ] **Andrea Galli:** correggere il filtro e aggiungere il test",
+      "- [ ] **Sara Conti:** ripetere il test di regressione sulla lista ordini",
+      "",
+      "## Trascrizione",
+      "",
+      "**Sara Conti:** Se metto dal primo al trenta novembre, gli ordini del trenta non compaiono.",
+      "**Andrea Galli:** Sì, il confronto è stretto. Lo correggo oggi e aggiungo un test.",
+      "**Sara Conti:** Ok, quando è in collaudo ripasso la regressione sulla lista ordini."
+    ]
+  },
+  "expect": {
+    "parses": true,
+    "noChanges": true,
+    "noNewPeople": true
+  }
+}

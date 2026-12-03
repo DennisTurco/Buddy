@@ -272,7 +272,7 @@ public static partial class Said
         }
 
         lines.Insert(at, Format(entry));
-        File.WriteAllText(path, string.Join(newline, lines));
+        VaultWriter.WriteAtomic(path, string.Join(newline, lines));
         return entry with { Source = FileName, Line = at + 1, SourceTitle = Note };
     }
 
@@ -307,7 +307,7 @@ public static partial class Said
         {
             lines[index] += $" [fatto:: {today ?? DateOnly.FromDateTime(DateTime.Today):yyyy-MM-dd}]";
         }
-        File.WriteAllText(path, string.Join(newline, lines));
+        VaultWriter.WriteAtomic(path, string.Join(newline, lines));
     }
 
     // ---- Commands -----------------------------------------------------------------------------------------------

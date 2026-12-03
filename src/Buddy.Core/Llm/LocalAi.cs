@@ -62,30 +62,7 @@ public sealed class LocalAi
 
     // ---- Router -----------------------------------------------------------------------------------------------
 
-    private const string RouterPrompt = """
-        Smisti i messaggi scritti a un assistente da scrivania per sviluppatori. Rispondi SOLO con un oggetto JSON:
-        {"tipo": "azione" | "locale" | "claude", "azione": "appunto" | "stato" | "cerca" | "oggi" | "modifiche" | "", "testo": "..."}
-
-        tipo "azione": l'utente chiede una di queste cose:
-        - appunto: segnare, annotare, ricordarsi, aggiungere agli appunti qualcosa. testo = la cosa da annotare, scritta pulita e completa.
-        - stato: a che punto è un task. testo = l'ID del task se c'è (es. NUSR-2700, T-012), altrimenti "".
-        - cerca: cercare nelle note. testo = le parole da cercare.
-        - oggi: cosa c'è oggi, riepilogo della giornata. testo = "".
-        - modifiche: quali file ha modificato nel repository. testo = "".
-        tipo "locale": domanda breve sulle note del progetto (task, decisioni, glossario, persone, stato), con chi parlare di qualcosa, o due chiacchiere.
-        tipo "claude": scrivere, modificare, spiegare o correggere codice, analisi, debug, qualunque cosa richieda di leggere il repository o ragionare a lungo.
-        Nel dubbio tra "locale" e "claude" scegli "locale"; scegli "azione" solo se la richiesta è chiara.
-
-        Esempi:
-        "segnami che domani devo sentire Chiara per i permessi" -> {"tipo":"azione","azione":"appunto","testo":"Sentire Chiara per i permessi (domani)"}
-        "a che punto è NUSR-2700?" -> {"tipo":"azione","azione":"stato","testo":"NUSR-2700"}
-        "dove abbiamo scritto della retention dei dati?" -> {"tipo":"azione","azione":"cerca","testo":"retention dati"}
-        "cosa c'è da fare oggi" -> {"tipo":"azione","azione":"oggi","testo":""}
-        "chi ha assegnato il task del report reclami?" -> {"tipo":"locale","azione":"","testo":""}
-        "con chi devo parlare per i permessi del database?" -> {"tipo":"locale","azione":"","testo":""}
-        "perché il test di login fallisce con NullReferenceException?" -> {"tipo":"claude","azione":"","testo":""}
-        "aggiungi un campo canale al form dei reclami" -> {"tipo":"claude","azione":"","testo":""}
-        """;
+    private static string RouterPrompt => Prompts.PromptLibrary.Render("Local/router");
 
     /// <summary>Where a message goes; null when the router is off or the model's answer is unusable.</summary>
     public async Task<RouteDecision?> RouteAsync(string message, CancellationToken cancellationToken = default)
@@ -115,20 +92,7 @@ public sealed class LocalAi
 
     // ---- Card form --------------------------------------------------------------------------------------------
 
-    private const string CardPrompt = """
-        Ricevi il testo di una card di lavoro, spesso incollato da Jira o da un PDF: righe spezzate a metà frase,
-        elenchi con simboli strani (, o, •), intestazioni. Rimettilo in ordine per un modulo. Rispondi SOLO con JSON:
-        {"titolo": "...", "fatto_quando": "...", "contesto": "...", "dove": "...", "dettagli": "...", "tag": ["..."], "priorita": "P1|P2|P3|", "stima": "..."}
-
-        Regole:
-        - Non inventare niente: usa solo il testo ricevuto. Un campo che non trovi resta "" (o [] per i tag).
-        - Ricongiungi le righe spezzate in frasi intere; separa i paragrafi con una riga vuota; gli elenchi con "- ".
-        - Lascia identici ID (es. NUSR-2700), link markdown [testo](url), nomi di campi e valori.
-        - titolo: breve (massimo 10 parole). fatto_quando: i criteri concreti per dire che è finito, come elenco "- ".
-        - contesto: da dove viene la richiesta (ticket, persona, link). dove: file, schermate o punti del sistema citati.
-        - dettagli: il resto della descrizione, ripulito. tag: 0-3 parole minuscole (es. feature, bug, ui) solo se evidenti.
-        - priorita e stima solo se scritte nel testo.
-        """;
+    private static string CardPrompt => Prompts.PromptLibrary.Render("Local/card");
 
     /// <summary>The form's fields filled from what was written or pasted in it; null when off or unusable.</summary>
     public async Task<CardDraft?> DraftCardAsync(string text, CancellationToken cancellationToken = default)
@@ -157,10 +121,7 @@ public sealed class LocalAi
 
     // ---- Small texts ------------------------------------------------------------------------------------------
 
-    private const string TitlePrompt = """
-        Scrivi un titolo per questa conversazione: al massimo 7 parole, in italiano, senza virgolette né punto finale,
-        che dica di cosa si parla (es. "Retention dati nel report reclami"). Rispondi solo con il titolo.
-        """;
+    private static string TitlePrompt => Prompts.PromptLibrary.Render("Local/title");
 
     /// <summary>A short title for a saved conversation; null when off or unusable.</summary>
     public async Task<string?> TitleAsync(IEnumerable<string> messages, CancellationToken cancellationToken = default)
@@ -175,15 +136,7 @@ public sealed class LocalAi
         return title is { Length: > 2 and <= 80 } ? title : null;
     }
 
-    private const string SortPrompt = """
-        Sono gli appunti veloci di uno sviluppatore, numerati. Per ognuno proponi dove spostarlo:
-        - "To-Do": è un lavoro chiaro da fare;
-        - "Da valutare": è un'idea o una proposta da decidere;
-        - "In attesa": dipende da qualcun altro o da un evento;
-        - "Rifiutare": non serve più o è un doppione.
-        Rispondi SOLO con JSON: {"proposte": [{"n": 1, "colonna": "To-Do", "perche": "motivo in massimo 10 parole"}]}
-        Una proposta per ogni appunto, nell'ordine.
-        """;
+    private static string SortPrompt => Prompts.PromptLibrary.Render("Local/sort");
 
     /// <summary>Where each appunto could go (nothing is moved); null when off or unusable.</summary>
     public async Task<IReadOnlyList<SortProposal>?> SortAsync(IReadOnlyList<string> appunti, CancellationToken cancellationToken = default)
@@ -248,12 +201,7 @@ public sealed class LocalAi
         }
     }
 
-    private const string CondensePrompt = """
-        Riassumi questo allegato (log, stack trace, output) per un altro assistente che deve capire il problema.
-        Tieni ALLA LETTERA: messaggi di errore ed eccezioni, codici, percorsi di file con numeri di riga, nomi di
-        metodi e classi del codice dell'utente, valori e orari rilevanti. Togli le righe ripetute e quelle dei framework.
-        Al massimo 60 righe. Rispondi solo con il riassunto.
-        """;
+    private static string CondensePrompt => Prompts.PromptLibrary.Render("Local/condense");
 
     /// <summary>A long attachment condensed for Claude; null when off, short enough, or unusable.</summary>
     public async Task<string?> CondenseAsync(string text, CancellationToken cancellationToken = default)
@@ -267,11 +215,7 @@ public sealed class LocalAi
         return condensed is { Length: > 40 } && condensed.Length < text.Length / 2 ? condensed.Trim() : null;
     }
 
-    private const string DictationPrompt = """
-        È una frase dettata a voce e trascritta. Correggi solo punteggiatura, maiuscole, intercalari ("ehm", "cioè",
-        "tipo") e parole ripetute per errore. Non cambiare il senso, non aggiungere niente, non rispondere alla frase.
-        Rispondi solo con il testo corretto.
-        """;
+    private static string DictationPrompt => Prompts.PromptLibrary.Render("Local/dictation");
 
     /// <summary>The dictation tidied up; null when off or when the model changed it too much to trust.</summary>
     public async Task<string?> CleanDictationAsync(string text, CancellationToken cancellationToken = default)

@@ -689,8 +689,8 @@ public class PagesAndPaletteTests
 
             Assert.That(shown?.Role, Is.EqualTo("DBA"), "the form starts from what the note says");
             var text = File.ReadAllText(people);
-            Assert.That(text, Does.Contain("## Chiara Bianchi\n\n- **Soprannome:** Chicca\n- **Compito:** DBA\n- **Rapporto:** delicato\n- **Come comunicare:** per iscritto\n- **Sentita:** 2026-11-10\n"));
-            Assert.That(text, Does.Contain("## Marco Verdi\n\n- **Compito:** PO\n"), "the others are untouched");
+            Assert.That(text, Does.Contain("## Chiara Bianchi\n\n- **Id:** chiara-bianchi\n- **Soprannome:** Chicca\n- **Compito:** DBA\n- **Rapporto:** delicato\n- **Come comunicare:** per iscritto\n- **Sentita:** 2026-11-10\n"));
+            Assert.That(text, Does.Contain("## Marco Verdi\n\n- **Id:** marco-verdi\n- **Compito:** PO\n"), "the others only get their id");
         }
         finally
         {

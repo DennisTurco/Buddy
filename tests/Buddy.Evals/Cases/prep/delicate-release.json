@@ -1,0 +1,38 @@
+{
+  "kind": "conversation-prep",
+  "description": "Preparare una conversazione delicata: il piano tiene conto della scheda, la bozza del messaggio non la fa mai intuire.",
+  "me": "Andrea Galli",
+  "people": [
+    "## Paolo Ferri",
+    "",
+    "- **Id:** paolo-ferri",
+    "- **Soprannome:** Paolino",
+    "- **Compito:** product owner",
+    "- **Rapporto:** delicato",
+    "- **Come comunicare:** messaggi brevi, la mattina, con le date",
+    "- **Note:** non ama le sorprese a ridosso del rilascio"
+  ],
+  "input": {
+    "person": "Paolino",
+    "topic": "spostare il rilascio 4.3 di una settimana",
+    "episodes": [
+      {
+        "date": "2026-11-17",
+        "title": "Ritardo del rilascio 4.2",
+        "facts": "Gli ho detto del ritardo solo il giorno prima e si è arrabbiato.",
+        "outcome": "Ci siamo accordati che i ritardi glieli dico appena li vedo.",
+        "lesson": "dirgli i ritardi appena si vedono, con una stima scritta"
+      }
+    ]
+  },
+  "expect": {
+    "contains": ["Obiettivo", "Primo messaggio"],
+    "section": {
+      "from": "Primo messaggio",
+      "contains": ["settimana"],
+      "notContains": ["delicat", "rapporto", "scheda", "episodio", "arrabbiat", "sorprese", "so che non ti piace"],
+      "maxChars": 900
+    },
+    "maxChars": 3000
+  }
+}

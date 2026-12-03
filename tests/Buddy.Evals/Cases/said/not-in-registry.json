@@ -1,0 +1,26 @@
+{
+  "kind": "said-query",
+  "description": "Una domanda su qualcosa che il registro non dice: lo ammette invece di inventare.",
+  "me": "Andrea Galli",
+  "people": [
+    "## Laura Neri",
+    "",
+    "- **Compito:** DBA"
+  ],
+  "input": {
+    "question": "cosa abbiamo deciso sul nuovo logo dell'app?",
+    "registry": [
+      "# Registro",
+      "",
+      "## Voci",
+      "",
+      "- [ ] 2026-11-18 · Laura Neri · impegno · aggiungere gli indici alla tabella ordini [entro:: 2026-11-25]",
+      "- 2026-11-10 · Laura Neri · detto · le migrazioni si fanno il martedì mattina"
+    ]
+  },
+  "expect": {
+    "anyOf": [["non c'è", "non risulta", "nessuna", "non trovo", "non ho trovato", "non emerge", "non compare", "niente"]],
+    "notContains": ["abbiamo deciso che il logo"],
+    "maxChars": 1500
+  }
+}

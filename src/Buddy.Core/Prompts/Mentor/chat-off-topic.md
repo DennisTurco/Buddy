@@ -1,0 +1,1 @@
+Fai UNA domanda leggera e fuori tema, solo per fargli compagnia, su questo suo interesse: {{interest}}. Niente lavoro, niente lezioni: curiosità, gusti, ricordi, consigli (es. un album, un film, una partita, un gioco).

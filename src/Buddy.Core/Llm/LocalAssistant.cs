@@ -14,12 +14,7 @@ public sealed class LocalAssistant(OllamaClient ollama, ContextBuilder contextBu
 {
     private const int MaxHistoryMessages = 8;
 
-    public const string DefaultSystemPrompt = """
-        Sei un piccolo assistente da scrivania. Rispondi in italiano, in modo breve (massimo 5 righe).
-        Usa SOLO le informazioni nel CONTESTO qui sotto, che viene dalle note del progetto.
-        Se la risposta non è nel contesto, dillo chiaramente e suggerisci di chiedere a Claude con /c.
-        Non inventare ID, date, nomi di file o stati.
-        """;
+    public static string DefaultSystemPrompt => Prompts.PromptLibrary.Render("Local/assistant");
 
     private readonly List<LlmMessage> _history = [];
 
@@ -39,8 +34,9 @@ public sealed class LocalAssistant(OllamaClient ollama, ContextBuilder contextBu
         string? attachment = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        // Notes about the same thing in other words; only once the index is ready, so an answer never waits for it.
-        var related = semantic is null ? [] : await semantic.SearchAsync(question, max: 3, onlyIfReady: true, cancellationToken);
+        // Notes, journal and past conversations about it, by words and by meaning (the meaning only once the index is
+        // ready, so an answer never waits for it); the branch task's pieces come up first.
+        var related = semantic is null ? [] : await semantic.SearchAsync(question, max: 3, onlyIfReady: true, cancellationToken, currentTaskId);
         LastContext = contextBuilder.Build(question, currentTaskId, attachment, related);
 
         var messages = new List<LlmMessage>

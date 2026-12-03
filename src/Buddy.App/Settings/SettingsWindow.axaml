@@ -212,8 +212,16 @@
                         <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ProjectPath}" />
                         <Button Grid.Row="1" Grid.Column="2" Content="Sfoglia…" Click="OnBrowseProjectClick" />
                         <TextBlock Grid.Row="2" Text="Note sempre incluse" Classes="label" VerticalAlignment="Top" />
-                        <TextBox Classes="multiline" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" x:Name="AlwaysIncludedNotes" 
-                                 Height="52" ToolTip.Tip="Una nota per riga, relativa alla cartella del progetto" />
+                        <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2">
+                            <TextBox Classes="multiline" x:Name="AlwaysIncludedNotes"
+                                     Height="52" ToolTip.Tip="Una nota per riga, relativa alla cartella del progetto" />
+                            <TextBlock Text="Note comuni a tutti i progetti" Classes="hint" Margin="0,6,0,2"
+                                       ToolTip.Tip="Una cartella di note valide ovunque (come lavori, lezioni imparate): il buddy le cerca insieme al vault, segnate «comune», e non le modifica" />
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="Sfoglia…" Click="OnBrowseSharedNotesClick" />
+                                <TextBox Text="{Binding SharedNotesPath}" Watermark="Nessuna (facoltativa)" />
+                            </DockPanel>
+                        </StackPanel>
 
                         <TextBlock Grid.Row="3" Text="Template del flusso" Classes="label"
                                    ToolTip.Tip="Le note condivise (Skill, Modelli, Configurazione), le skill di Claude e le note del progetto che mancano" />

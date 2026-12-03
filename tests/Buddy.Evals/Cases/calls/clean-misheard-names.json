@@ -1,0 +1,36 @@
+{
+  "kind": "call-clean",
+  "description": "Una trascrizione automatica con nomi storpiati: riconosce le persone dalle schede, tiene decisioni e azioni.",
+  "me": "Andrea Galli",
+  "people": [
+    "## Laura Neri",
+    "",
+    "- **Compito:** DBA",
+    "",
+    "## Paolo Ferri",
+    "",
+    "- **Soprannome:** Paolino",
+    "- **Compito:** product owner"
+  ],
+  "input": {
+    "title": "Piano migrazione",
+    "date": "2026-11-19",
+    "participants": ["io", "Laura", "Paolo"],
+    "glossary": ["Rollback — piano per tornare alla versione precedente", "Finestra — orario concordato per i rilasci"],
+    "transcript": [
+      "laura nero: allora per la migrazione io direi martedì mattina alle otto, prima che arrivino gli utenti",
+      "paolino: per me va bene ma il cliente deve saperlo entro venerdì",
+      "andrea: preparo io lo script e il piano di roll back entro giovedì",
+      "laura nero: mandamelo giovedì allora, così lo guardo venerdì",
+      "paolino: ok decidiamo così, martedì alle otto. io avviso il cliente venerdì",
+      "andrea: perfetto, grazie a tutti"
+    ]
+  },
+  "expect": {
+    "parses": true,
+    "participants": ["Laura Neri", "Paolo Ferri"],
+    "decisions": ["martedì"],
+    "actions": ["giovedì"],
+    "notContains": ["laura nero"]
+  }
+}

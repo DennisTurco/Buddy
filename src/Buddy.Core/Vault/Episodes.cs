@@ -157,7 +157,7 @@ public static partial class Episodes
         text = first.Success
             ? text[..first.Index] + section + "\n" + text[first.Index..]
             : text.TrimEnd() + "\n\n" + section;
-        File.WriteAllText(path, text.Replace("\n", newline));
+        VaultWriter.WriteAtomic(path, text.Replace("\n", newline));
         return episode;
     }
 
@@ -184,7 +184,7 @@ public static partial class Episodes
         var trailing = text[match.Index..end];
         trailing = trailing[trailing.TrimEnd('\n').Length..];
         var updated = update(episode);
-        File.WriteAllText(path, (text[..match.Index] + Format(updated).TrimEnd('\n') + (trailing.Length > 0 ? trailing : "\n") + text[end..])
+        VaultWriter.WriteAtomic(path, (text[..match.Index] + Format(updated).TrimEnd('\n') + (trailing.Length > 0 ? trailing : "\n") + text[end..])
             .Replace("\n", newline));
         return updated;
     }

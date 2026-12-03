@@ -106,19 +106,9 @@ public static partial class CallTranscripts
     public static string SolveRequest(CallTranscript call, CallTask item, string notePath)
     {
         var what = item.IsAction ? "un'azione da fare" : "un punto rimasto aperto";
-        return $"""
-            Dalla call «{call.Title}» del {call.Date:d MMMM yyyy} c'è {what}: «{item.Text}».
-            La nota della call, con riassunto, decisioni e trascrizione, è: {notePath}{(call.Task is { } id ? $" (task {id})" : "")}
-
-            Lavoraci per arrivare a una soluzione concreta:
-            1. leggi la nota della call per il contesto (chi ha detto cosa, cosa è stato deciso);
-            2. cerca quello che serve nel codice del repository e nelle note del vault: configurazioni, query, script, documentazione,
-               e nella nota Persone chi se ne occupa;
-            3. dammi la soluzione: cosa hai trovato (con file e righe), cosa fare passo per passo e, se serve chiedere o confermare
-               qualcosa a qualcuno, una bozza breve del messaggio da mandargli.
-            È un'analisi: non modificare file, non fare commit e non eseguire comandi che cambiano dati, database o ambienti.
-            Se manca un'informazione che solo una persona può dare, dillo chiaramente e prepara la domanda.
-            """;
+        return Prompts.PromptLibrary.Render("Calls/solve",
+            ("title", call.Title), ("date", call.Date.ToString("d MMMM yyyy", CultureInfo.CurrentCulture)), ("what", what), ("item", item.Text),
+            ("note_path", notePath), ("task", call.Task is { } id ? $" (task {id})" : ""));
     }
 
     /// <summary>
@@ -254,22 +244,9 @@ public static partial class CallTranscripts
         string? me = null)
     {
         me = string.IsNullOrWhiteSpace(me) ? null : OneLine(me);
+        // The prompt's lines end like StringBuilder.AppendLine's (the system's line break), as the rest of it.
         var prompt = new StringBuilder()
-            .AppendLine("Sei l'assistente di uno sviluppatore. Qui sotto c'è la trascrizione automatica di una sua call di lavoro (in italiano, "
-                        + "a volte con parole inglesi): ha errori di riconoscimento, frasi spezzate, intercalari e ripetizioni.")
-            .AppendLine("Non usare strumenti e non scrivere file: rispondi solo con il testo nel formato richiesto.")
-            .AppendLine()
-            .AppendLine("Fai due cose:")
-            .AppendLine("1. Sistemala: correggi le parole riconosciute male (usa i nomi delle persone e i termini del progetto qui sotto), "
-                        + "togli intercalari, false partenze e ripetizioni, unisci le battute spezzate della stessa persona, metti la punteggiatura. "
-                        + "Non riassumere e non inventare: deve restare quello che è stato detto, solo leggibile. "
-                        + "Ogni battuta su una riga sua: «**Nome:** testo».")
-            .AppendLine("   Chi parla: la trascrizione di solito non lo dice, ricavalo dal contesto. Indizi: chi viene chiamato per nome "
-                        + "(«Chiara, …» lo dice qualcuno che non è Chiara; «chiedi a Mimmo» non lo dice Mimmo), chi fa la domanda e chi risponde, "
-                        + "chi racconta cosa ha fatto (confrontalo con ruoli e task), e con due soli partecipanti le battute che si alternano. "
-                        + "Metti il nome quando è ragionevolmente chiaro; «**?:**» solo quando resta davvero il dubbio, mai un nome tirato a indovinare. "
-                        + "Usa i nomi come nell'elenco delle persone (il nome di battesimo basta).")
-            .AppendLine("2. Riassumila per chi non c'era e per ritrovarla tra mesi.")
+            .Append(Prompts.PromptLibrary.Render("Calls/clean").ReplaceLineEndings()).AppendLine()
             .AppendLine()
             .AppendLine(CultureInfo.InvariantCulture, $"Data della call: {call.Date:yyyy-MM-dd}.")
             .AppendLine(call.Title is "" or "Call" ? "Titolo: da proporre tu." : $"Titolo dato dall'utente: {call.Title}.")
@@ -300,31 +277,7 @@ public static partial class CallTranscripts
         }
 
         prompt.AppendLine()
-            .AppendLine("Rispondi ESATTAMENTE in questo formato, senza altro prima o dopo e senza titoli «#» dentro le sezioni:")
-            .AppendLine()
-            .AppendLine("TITOLO: <titolo breve e specifico della call, max 8 parole>")
-            .AppendLine("PARTECIPANTI: <nomi separati da virgola, come nell'elenco delle persone quando ci sono>")
-            .AppendLine("TASK: <ID del task di cui si parla, se ce n'è uno chiaro, altrimenti ->")
-            .AppendLine("## Riassunto")
-            .AppendLine("<3-8 righe: di cosa si è parlato e cosa ne è uscito>")
-            .AppendLine("## Decisioni")
-            .AppendLine("<elenco «- …» delle decisioni prese, o «- Nessuna»>")
-            .AppendLine("## Azioni")
-            .AppendLine("<elenco «- [ ] **Chi:** cosa (entro AAAA-MM-GG, solo se una scadenza è stata detta: calcolala dalla data della call)», o «- Nessuna»>")
-            .AppendLine("## Punti aperti")
-            .AppendLine("<elenco «- …» di domande e dubbi rimasti aperti, o «- Nessuno»>")
-            .AppendLine("## Da ricordare")
-            .AppendLine("<elenco «- **Chi:** cosa» delle informazioni utili dette, da ritrovare tra mesi: chi decide o si occupa di cosa, dove sta una cosa, vincoli, numeri, nomi di ambienti; o «- Nessuno»>")
-            .AppendLine("## Termini nuovi")
-            .AppendLine("<elenco «- **Termine** — significato in una frase» dei termini specifici del progetto usati nella call e che NON sono "
-                        + "già tra i termini del progetto qui sopra: sigle, nomi di sistemi, moduli, ambienti, clienti, gergo interno. "
-                        + "Solo quelli rilevanti e il cui significato si capisce con sicurezza dalla call (mai inventato); "
-                        + "niente persone e niente parole tecniche comuni; al massimo 5; o «- Nessuno»>")
-            .AppendLine("## Trascrizione sistemata")
-            .AppendLine("<la trascrizione sistemata, tutta>")
-            .AppendLine()
-            .AppendLine("Trascrizione:")
-            .AppendLine("<<<")
+            .Append(Prompts.PromptLibrary.Render("Calls/clean-format").ReplaceLineEndings()).AppendLine()
             .AppendLine(original.Trim())
             .AppendLine(">>>");
         return prompt.ToString();

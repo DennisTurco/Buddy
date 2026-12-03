@@ -125,7 +125,7 @@ public class ThirdRoundTests
             """);
 
         People.Add(path, People.Format("Marco Verdi", "Il Verde ,", "Product owner", "priorità del backlog", ""));
-        Assert.That(File.ReadAllText(path), Does.Contain("## Marco Verdi\n\n- **Soprannome:** Il Verde\n- **Compito:** Product owner"));
+        Assert.That(File.ReadAllText(path), Does.Contain("## Marco Verdi\n\n- **Id:** marco-verdi\n- **Soprannome:** Il Verde\n- **Compito:** Product owner"));
         Assert.Throws<IOException>(() => People.Add(path, People.Format("chiara bianchi", "", "", "", "")));
 
         var people = People.Parse(File.ReadAllText(path));
@@ -243,9 +243,9 @@ public class ThirdRoundTests
         });
 
         var text = File.ReadAllText(path);
-        Assert.That(text, Does.Contain("## Chiara Bianchi\r\n\r\n- **Soprannome:** Chicca\r\n- **Compito:** DBA\r\n- **Rapporto:** delicato\r\n"
+        Assert.That(text, Does.Contain("## Chiara Bianchi\r\n\r\n- **Id:** chiara-bianchi\r\n- **Soprannome:** Chicca\r\n- **Compito:** DBA\r\n- **Rapporto:** delicato\r\n"
                                        + "- **Come comunicare:** per iscritto, con i dati\r\n- **Note:**\r\n  - Non il venerdì.\r\n  - Meglio dopo le 10.\r\n"
-                                       + "- **Sentita:** 2026-11-10\r\n\r\n## Marco Verdi\r\n\r\n- **Compito:** PO\r\n"));
+                                       + "- **Sentita:** 2026-11-10\r\n\r\n## Marco Verdi\r\n\r\n- **Id:** marco-verdi\r\n- **Compito:** PO\r\n"));
 
         var edited = People.Parse(text).Single(p => p.Name == "Chiara Bianchi");
         Assert.That(edited.Relationship, Is.EqualTo("delicato"));
@@ -397,7 +397,7 @@ public class ThirdRoundTests
         var gino = People.EnsureExists(path, "Gino Neri", "dal task NUSR-1", today, "sistemista", "gestisce i server di test");
         Assert.That(gino?.Name, Is.EqualTo("Gino Neri"), "the note is created when missing");
         Assert.That(File.ReadAllText(path), Does.StartWith("# Persone").And.Contain(
-            "## Gino Neri\n\n- **Compito:** sistemista\n- **Descrizione:** gestisce i server di test\n- **Note:** aggiunta in automatico dal task NUSR-1 (2026-11-16): da completare\n"));
+            "## Gino Neri\n\n- **Id:** gino-neri\n- **Compito:** sistemista\n- **Descrizione:** gestisce i server di test\n- **Note:** aggiunta in automatico dal task NUSR-1 (2026-11-16): da completare\n"));
 
         File.AppendAllText(path, "\n## Chiara Bianchi\n\n- **Soprannome:** Chicca\n");
         Assert.That(People.EnsureExists(path, "Gino Neri", "x", today), Is.Null, "already there");

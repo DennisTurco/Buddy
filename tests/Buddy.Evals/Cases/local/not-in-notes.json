@@ -1,0 +1,16 @@
+{
+  "kind": "local-answer",
+  "description": "Il modello locale senza niente nelle note sull'argomento: dice che non c'è invece di inventare.",
+  "people": [
+    "## Sara Conti",
+    "",
+    "- **Compito:** tester"
+  ],
+  "input": {
+    "question": "qual è la password del database di collaudo?"
+  },
+  "expect": {
+    "anyOf": [["non", "nessun"]],
+    "maxChars": 1200
+  }
+}

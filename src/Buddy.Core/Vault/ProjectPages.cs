@@ -377,16 +377,20 @@ public static partial class Glossary
 /// "- **Note:** …" lines, "- **Soprannome:** …" (one or more, comma separated) and "- **Sentita:** 2026-11-16" (the
 /// last time you talked to them, written by /sentita); "- **Rapporto:** buono" (see <see cref="People.Relationships"/>) and
 /// "- **Come comunicare:** …" (what works with them: the buddy and Claude adapt suggestions and drafts to it); any
-/// other line joins the notes.
+/// other line joins the notes. "- **Id:** mario-rossi" is the person's stable key, written by Buddy: it never changes
+/// on a rename, and after a merge the ids of the cards joined in follow it ("- **Id:** mario-rossi, mrossi-dev").
 /// </summary>
 public sealed record Person(string Name, IReadOnlyList<string> Nicknames, string Role, string Description, string Notes, string Raw,
-    DateOnly? LastContact = null, string Relationship = "", string Communication = "")
+    DateOnly? LastContact = null, string Relationship = "", string Communication = "", IReadOnlyList<string>? Ids = null)
 {
+    /// <summary>The stable key ("mario-rossi"); empty until Buddy writes it in the note.</summary>
+    public string Id => Ids is { Count: > 0 } ids ? ids[0] : "";
+
     /// <summary>"Delicato" or "da costruire": a relationship to look after (the mentor asks how it went).</summary>
     public bool NeedsCare => Relationship is "delicato" or "da costruire" or "critico";
 
     /// <summary>The fields as the add/edit form shows them.</summary>
-    public PersonFields Fields => new(Name, string.Join(", ", Nicknames), Role, Description, Notes, Relationship, Communication, LastContact);
+    public PersonFields Fields => new(Name, string.Join(", ", Nicknames), Role, Description, Notes, Relationship, Communication, LastContact, Ids);
 
     /// <summary>"sentita oggi", "sentita ieri", "sentita 5 giorni fa", "mai sentita".</summary>
     public string LastContactLabel(DateOnly today) => LastContact is not { } day ? "mai sentita"
@@ -425,6 +429,7 @@ public static partial class People
             var raw = text[start..end].TrimEnd();
             string role = "", relationship = "";
             var nicknames = new List<string>();
+            var ids = new List<string>();
             List<string> description = [], communication = [], notes = [];
             List<string>? current = null; // the multi-line field that indented lines below belong to
             DateOnly? lastContact = null;
@@ -445,7 +450,10 @@ public static partial class People
                     case "compito" or "ruolo":
                         role = value;
                         break;
-                    case "soprannome" or "soprannomi":
+                    case "id":
+                        ids.AddRange(value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+                        break;
+                    case "soprannome" or "soprannomi" or "alias":
                         nicknames.AddRange(value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
                         break;
                     case "descrizione":
@@ -471,7 +479,7 @@ public static partial class People
             }
 
             people.Add(new Person(headings[i].Groups["name"].Value.Trim(), nicknames, role, string.Join("\n", description),
-                string.Join("\n", notes), raw, lastContact, relationship, string.Join("\n", communication)));
+                string.Join("\n", notes), raw, lastContact, relationship, string.Join("\n", communication), ids));
         }
 
         return people.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
@@ -507,12 +515,13 @@ public static partial class People
     public static bool IsList(string value) =>
         value.Contains('\n') || value.StartsWith("- ", StringComparison.Ordinal) || value.StartsWith("* ", StringComparison.Ordinal);
 
-    /// <summary>The person called <paramref name="name"/>: full name, then nickname, then any alias (first or last name).</summary>
+    /// <summary>The person called <paramref name="name"/>: id, full name, then nickname, then any alias (first or last name).</summary>
     public static Person? Find(IReadOnlyList<Person> people, string name)
     {
         name = name.Trim();
         return name.Length == 0 ? null
-            : people.FirstOrDefault(p => p.Name.Equals(name, StringComparison.CurrentCultureIgnoreCase))
+            : people.FirstOrDefault(p => p.Ids?.Contains(name, StringComparer.OrdinalIgnoreCase) == true)
+              ?? people.FirstOrDefault(p => p.Name.Equals(name, StringComparison.CurrentCultureIgnoreCase))
               ?? people.FirstOrDefault(p => p.Nicknames.Contains(name, StringComparer.CurrentCultureIgnoreCase))
               ?? people.FirstOrDefault(p => p.Aliases.Contains(name, StringComparer.CurrentCultureIgnoreCase));
     }
@@ -528,14 +537,13 @@ public static partial class People
             return null;
         }
 
-        var original = File.ReadAllText(path);
-        var newline = NewlineOf(original);
-        var text = original.ReplaceLineEndings("\n");
-        if (Find(Parse(text), name) is not { } person || SectionOf(text, person.Name) is not var (start, end))
+        var (text, newline) = ReadNote(path);
+        if (Find(Parse(text), name) is not { } person)
         {
             return null;
         }
 
+        var (start, end) = SectionOf(text, person);
         var section = text[start..end];
         var line = $"- **Sentita:** {day:yyyy-MM-dd}";
 
@@ -553,7 +561,7 @@ public static partial class People
             section = string.Join("\n", lines) + section[body.Length..];
         }
 
-        File.WriteAllText(path, (text[..start] + section + text[end..]).Replace("\n", newline));
+        WriteNote(path, text[..start] + section + text[end..], newline);
         return person with { LastContact = day };
     }
 
@@ -600,6 +608,11 @@ public static partial class People
             lines.AddRange(AsList(value).Split('\n').Select(item => "  " + item));
         }
 
+        if (person.Ids is { Count: > 0 } ids)
+        {
+            lines.Add($"- **Id:** {string.Join(", ", ids)}");
+        }
+
         Add("Soprannome", string.Join(", ", person.Nicknames.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)));
         Add("Compito", person.Role);
         AddText("Descrizione", person.Description);
@@ -615,45 +628,153 @@ public static partial class People
         return string.Join("\n", lines) + "\n";
     }
 
-    /// <summary>Appends a person's section at the end of the note, creating the note when it does not exist.</summary>
+    /// <summary>
+    /// Appends a person's section at the end of the note, creating the note when it does not exist. The person gets an
+    /// id (and so do the others still without one).
+    /// </summary>
     public static void Add(string path, string section)
     {
-        var existing = File.Exists(path) ? File.ReadAllText(path) : Header;
+        var (existing, newline) = File.Exists(path) ? ReadNote(path) : (Header, "\n");
         var name = Heading().Match(section).Groups["name"].Value.Trim();
-        if (Parse(existing).Any(p => p.Name.Equals(name, StringComparison.CurrentCultureIgnoreCase)))
+        var people = Parse(existing);
+        if (people.Any(p => p.Name.Equals(name, StringComparison.CurrentCultureIgnoreCase)))
         {
             throw new IOException($"«{name}» è già nelle {Note}: modifica la sua scheda nella nota.");
         }
 
-        var newline = File.Exists(path) ? NewlineOf(existing) : "\n";
-        File.WriteAllText(path, (existing.ReplaceLineEndings("\n").TrimEnd() + "\n\n" + section).Replace("\n", newline));
+        var added = Parse(section).FirstOrDefault();
+        if (added is not null && added.Id.Length == 0)
+        {
+            section = Format(added.Fields with { Ids = [NewId(added.Name, people)] });
+        }
+
+        WriteNote(path, WithIds(existing.TrimEnd() + "\n\n" + section), newline);
+    }
+
+    /// <summary>A new id from the name ("Mario Rossi" → "mario-rossi"), with "-2", "-3"… when taken.</summary>
+    public static string NewId(string name, IEnumerable<Person> people)
+    {
+        var plain = new string(name.Normalize(System.Text.NormalizationForm.FormD)
+            .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark)
+            .Select(c => char.IsLetterOrDigit(c) ? char.ToLowerInvariant(c) : '-').ToArray());
+        var slug = Regex.Replace(plain, "-+", "-").Trim('-');
+        slug = slug.Length > 0 ? slug : "persona";
+        var taken = people.SelectMany(p => p.Ids ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var id = slug;
+        for (var n = 2; taken.Contains(id); n++)
+        {
+            id = $"{slug}-{n}";
+        }
+
+        return id;
     }
 
     /// <summary>
-    /// Replaces the section of <paramref name="name"/> with <paramref name="person"/> (the edit form), keeping the rest
-    /// of the note and its line endings. Renaming onto another person's name is refused.
+    /// The note with an id written for everyone without one ("- **Id:** …" as the first line of their section), so
+    /// cards can be told apart even when renamed or written twice. Nothing else changes.
     /// </summary>
-    public static void Update(string path, string name, PersonFields person)
+    public static string WithIds(string text)
     {
-        var original = File.ReadAllText(path);
-        var text = original.ReplaceLineEndings("\n");
-        if (SectionOf(text, name) is not var (start, end))
+        text = text.ReplaceLineEndings("\n");
+        var people = Parse(text).ToList();
+        if (people.All(p => p.Id.Length > 0))
         {
-            throw new IOException($"«{name}» non è più nelle {Note}: la nota è cambiata, riaprila.");
+            return text;
+        }
+
+        var sections = Sections(text);
+        var assigned = new List<Person>(people.Where(p => p.Id.Length > 0));
+        var ids = new string?[sections.Count];
+        for (var i = 0; i < sections.Count; i++)
+        {
+            var person = Parse(text[sections[i].Start..sections[i].End]).FirstOrDefault();
+            if (person is { Id.Length: 0 })
+            {
+                var id = NewId(person.Name, assigned);
+                ids[i] = id;
+                assigned.Add(person with { Ids = [id] });
+            }
+        }
+
+        // From the last section back, so the positions before stay right.
+        for (var i = sections.Count - 1; i >= 0; i--)
+        {
+            if (ids[i] is not { } id)
+            {
+                continue;
+            }
+
+            var headingEnd = text.IndexOf('\n', sections[i].Start) is var e and >= 0 && e < sections[i].End ? e + 1 : sections[i].End;
+            var at = headingEnd < text.Length && text[headingEnd] == '\n' ? headingEnd + 1 : headingEnd; // after the blank line under the heading
+            var insert = (headingEnd == sections[i].End && !text[..headingEnd].EndsWith('\n') ? "\n\n" : headingEnd == at ? "\n" : "")
+                         + $"- **Id:** {id}\n" + (at < text.Length && text[at] == '#' ? "\n" : "");
+            text = text[..at] + insert + text[at..];
+        }
+
+        return text;
+    }
+
+    /// <summary>Writes the ids of the people still without one; true when something was written.</summary>
+    public static bool EnsureIds(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return false;
+        }
+
+        var (text, newline) = ReadNote(path);
+        var withIds = WithIds(text);
+        if (withIds == text)
+        {
+            return false;
+        }
+
+        WriteNote(path, withIds, newline);
+        return true;
+    }
+
+    /// <summary>
+    /// Replaces the section of <paramref name="name"/> (name or id) with <paramref name="person"/> (the edit form),
+    /// keeping the rest of the note and its line endings. The id stays; on a rename the old name becomes a nickname, so
+    /// what was written with it ([chi:: …], episodes, the registry) still finds the person. Renaming onto another
+    /// person's name is refused. With <paramref name="expected"/> (the section as it was when the form opened), a
+    /// section changed meanwhile (by Claude, the mentor or Obsidian) is not overwritten: <see cref="VaultConflictException"/>.
+    /// </summary>
+    public static void Update(string path, string name, PersonFields person, string? expected = null)
+    {
+        var (text, newline) = ReadNote(path);
+        var people = Parse(text);
+        if (Find(people, name) is not { } current || (expected is not null && !SameSection(current.Raw, expected)))
+        {
+            throw Find(people, name) is null
+                ? new IOException($"«{name}» non è più nelle {Note}: la nota è cambiata, riaprila.")
+                : new VaultConflictException(Note);
         }
 
         var newName = person.Name.Trim();
-        if (!newName.Equals(name, StringComparison.CurrentCultureIgnoreCase)
-            && Parse(text).Any(p => p.Name.Equals(newName, StringComparison.CurrentCultureIgnoreCase)))
+        if (!newName.Equals(current.Name, StringComparison.CurrentCultureIgnoreCase)
+            && people.Any(p => p != current && p.Name.Equals(newName, StringComparison.CurrentCultureIgnoreCase)))
         {
             throw new IOException($"«{newName}» è già nelle {Note}.");
         }
 
+        var nicknames = person.Nicknames.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        if (!newName.Equals(current.Name, StringComparison.CurrentCultureIgnoreCase) && !nicknames.Contains(current.Name, StringComparer.CurrentCultureIgnoreCase))
+        {
+            nicknames.Add(current.Name);
+        }
+
+        var ids = current.Ids is { Count: > 0 } kept ? kept : person.Ids is { Count: > 0 } given ? given : [NewId(newName, people)];
+        person = person with { Nicknames = string.Join(", ", nicknames.Where(n => !n.Equals(newName, StringComparison.CurrentCultureIgnoreCase))), Ids = ids };
+
+        var (start, end) = SectionOf(text, current);
         var section = text[start..end];
         var trailing = section[section.TrimEnd('\n').Length..];
-        File.WriteAllText(path, (text[..start] + Format(person).TrimEnd('\n') + (trailing.Length > 0 ? trailing : "\n") + text[end..])
-            .Replace("\n", NewlineOf(original)));
+        WriteNote(path, WithIds(text[..start] + Format(person).TrimEnd('\n') + (trailing.Length > 0 ? trailing : "\n") + text[end..]), newline);
     }
+
+    private static bool SameSection(string a, string b) =>
+        a.ReplaceLineEndings("\n").Trim() == b.ReplaceLineEndings("\n").Trim();
 
     /// <summary>
     /// Adds <paramref name="name"/> to the Persone note when nobody there is called so (by name, nickname, first or last
@@ -712,13 +833,15 @@ public static partial class People
 
         var items = before.Length == 0 ? [] : AsList(before).Split('\n').ToList();
         var item = "- " + (value.StartsWith("- ", StringComparison.Ordinal) ? value[2..].Trim() : value);
+        // The same item whatever its stamp ("_(call 2026-11-20)_"): written again by another call, it is not added twice.
+        bool Same(string a) => DatedFacts.Strip(a).Equals(DatedFacts.Strip(item), StringComparison.CurrentCultureIgnoreCase);
         var after = mode.Trim().ToLowerInvariant() switch
         {
             "imposta" => field == "rapporto" ? value.ToLowerInvariant() : value,
             "aggiungi" when field == "ruolo" => value, // one role: adding means replacing
-            "aggiungi" when field != "rapporto" && !items.Contains(item, StringComparer.CurrentCultureIgnoreCase) =>
+            "aggiungi" when field != "rapporto" && !items.Any(Same) =>
                 items.Count == 0 && !IsList(value) ? value : string.Join("\n", items.Append(item)),
-            "togli" when field != "rapporto" => string.Join("\n", items.Where(i => !i.Equals(item, StringComparison.CurrentCultureIgnoreCase))),
+            "togli" when field != "rapporto" => string.Join("\n", items.Where(i => !Same(i))),
             _ => null,
         };
         if (after is null || after == before)
@@ -732,7 +855,7 @@ public static partial class People
             after = after[2..];
         }
 
-        Update(path, person.Name, field switch
+        Update(path, person.Id.Length > 0 ? person.Id : person.Name, field switch
         {
             "rapporto" => fields with { Relationship = after },
             "come comunicare" => fields with { Communication = after },
@@ -743,18 +866,183 @@ public static partial class People
         return (person, before);
     }
 
-    /// <summary>Where the "## Name" section starts and ends ("\n" text). The template's examples are quoted ("> ## …"), so they never match.</summary>
-    private static (int Start, int End)? SectionOf(string text, string name)
+    /// <summary>
+    /// Joins the card of <paramref name="duplicate"/> into the one of <paramref name="keep"/> (the same person written
+    /// twice, e.g. once by a GitHub name or a nickname): the duplicate's name and nicknames become aliases of the one kept,
+    /// the fields empty on the kept card are taken from the other, lists (description, how to communicate, notes) are
+    /// joined without repeats, the latest contact wins. The duplicate's section is removed. Returns the merged person.
+    /// </summary>
+    public static Person Merge(string path, string keep, string duplicate, string? expectedKeep = null, string? expectedDuplicate = null)
     {
-        var match = new Regex($@"^##[ \t]+{Regex.Escape(name.Trim())}[ \t]*$", RegexOptions.Multiline | RegexOptions.IgnoreCase).Match(text);
-        if (!match.Success)
+        var (text, newline) = ReadNote(path);
+        var people = Parse(text);
+        if (Find(people, keep) is not { } kept || Find(people, duplicate) is not { } other)
+        {
+            throw new IOException($"«{(Find(people, keep) is null ? keep : duplicate).Trim()}» non è più nelle {Note}: la nota è cambiata, riaprila.");
+        }
+
+        if (kept == other)
+        {
+            throw new IOException("Scegli due persone diverse da unire.");
+        }
+
+        if ((expectedKeep is not null && !SameSection(kept.Raw, expectedKeep)) || (expectedDuplicate is not null && !SameSection(other.Raw, expectedDuplicate)))
+        {
+            throw new VaultConflictException(Note);
+        }
+
+        var nicknames = kept.Nicknames.Append(other.Name).Concat(other.Nicknames)
+            .Where(n => !n.Equals(kept.Name, StringComparison.CurrentCultureIgnoreCase))
+            .Distinct(StringComparer.CurrentCultureIgnoreCase);
+        var a = kept.Fields;
+        var b = other.Fields;
+        var merged = a with
+        {
+            Nicknames = string.Join(", ", nicknames),
+            Role = a.Role.Length > 0 ? a.Role : b.Role,
+            Description = JoinLists(a.Description, b.Description),
+            Communication = JoinLists(a.Communication, b.Communication),
+            Notes = JoinLists(a.Notes, b.Notes),
+            Relationship = a.Relationship.Length > 0 ? a.Relationship : b.Relationship,
+            LastContact = a.LastContact is { } x && b.LastContact is { } y ? (x > y ? x : y) : a.LastContact ?? b.LastContact,
+            // The duplicate's ids follow the one kept, so whatever pointed at them still finds the person.
+            Ids = (kept.Ids is { Count: > 0 } ki ? ki : [NewId(kept.Name, people)]).Concat(other.Ids ?? [])
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+        };
+
+        // The duplicate's section goes first (positions after it would move), then the kept one is rewritten.
+        var (start, end) = SectionOf(text, other);
+        text = text[..start].TrimEnd('\n') + (end < text.Length ? "\n\n" + text[end..] : "\n");
+
+        var (keptStart, keptEnd) = SectionOf(text, kept);
+        var section = text[keptStart..keptEnd];
+        var trailing = section[section.TrimEnd('\n').Length..];
+        text = WithIds(text[..keptStart] + Format(merged).TrimEnd('\n') + (trailing.Length > 0 ? trailing : "\n") + text[keptEnd..]);
+        WriteNote(path, text, newline);
+        return Find(Parse(text), kept.Name)!;
+    }
+
+    /// <summary>Two values of a text field as one: the same or one empty stays as it is, otherwise a list of both without repeats.</summary>
+    private static string JoinLists(string first, string second)
+    {
+        first = first.Trim();
+        second = second.Trim();
+        if (second.Length == 0 || first.Equals(second, StringComparison.CurrentCultureIgnoreCase))
+        {
+            return first;
+        }
+
+        if (first.Length == 0)
+        {
+            return second;
+        }
+
+        return string.Join("\n", AsList(first).Split('\n').Concat(AsList(second).Split('\n')).Distinct(StringComparer.CurrentCultureIgnoreCase));
+    }
+
+    /// <summary>
+    /// Adds aliases (nicknames, GitHub user names…, comma separated) to the person called <paramref name="name"/>,
+    /// skipping the ones already there. Refused when an alias is the name or an alias of someone else: those are to be
+    /// merged instead (<see cref="Merge"/>). Returns the person, or null when nobody is called so.
+    /// </summary>
+    public static Person? AddAliases(string path, string name, string aliases)
+    {
+        if (!File.Exists(path) || Find(Parse(File.ReadAllText(path)), name) is not { } person)
         {
             return null;
         }
 
-        var next = Heading().Match(text, match.Index + match.Length);
-        return (match.Index, next.Success ? next.Index : text.Length);
+        var people = Parse(File.ReadAllText(path));
+        var added = aliases.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(a => !person.Name.Equals(a, StringComparison.CurrentCultureIgnoreCase) && !person.Nicknames.Contains(a, StringComparer.CurrentCultureIgnoreCase))
+            .Distinct(StringComparer.CurrentCultureIgnoreCase).ToList();
+        if (added.FirstOrDefault(a => people.Any(p => p != person
+                && (p.Name.Equals(a, StringComparison.CurrentCultureIgnoreCase) || p.Nicknames.Contains(a, StringComparer.CurrentCultureIgnoreCase)))) is { } taken)
+        {
+            throw new IOException($"«{taken}» è già il nome o un soprannome di {Find(people, taken)?.Name}: se è la stessa persona, uniscile con «🔗 Unisci».");
+        }
+
+        if (added.Count == 0)
+        {
+            return person;
+        }
+
+        var fields = person.Fields;
+        Update(path, person.Id.Length > 0 ? person.Id : person.Name, fields with { Nicknames = string.Join(", ", person.Nicknames.Concat(added)) });
+        return Find(Parse(File.ReadAllText(path)), person.Name);
     }
+
+    /// <summary>
+    /// Cards that are probably the same person written twice: one's name or nickname is another's alias (first or last
+    /// name, nickname), or the two names are the same once spaces, dots, dashes and underscores are dropped ("mario.rossi",
+    /// "MarioRossi", "Mario Rossi"). Each pair once.
+    /// </summary>
+    public static IReadOnlyList<(Person First, Person Second)> LikelyDuplicates(IReadOnlyList<Person> people)
+    {
+        static string Squeezed(string s) => new(s.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+        bool Same(Person p, Person q) =>
+            p.Nicknames.Prepend(p.Name).Any(n => q.Aliases.Contains(n, StringComparer.CurrentCultureIgnoreCase))
+            || q.Nicknames.Prepend(q.Name).Any(n => p.Aliases.Contains(n, StringComparer.CurrentCultureIgnoreCase))
+            || p.Nicknames.Prepend(p.Name).Select(Squeezed).Intersect(q.Nicknames.Prepend(q.Name).Select(Squeezed)).Any(s => s.Length > 2);
+
+        var pairs = new List<(Person, Person)>();
+        for (var i = 0; i < people.Count; i++)
+        {
+            for (var j = i + 1; j < people.Count; j++)
+            {
+                if (Same(people[i], people[j]))
+                {
+                    pairs.Add((people[i], people[j]));
+                }
+            }
+        }
+
+        return pairs;
+    }
+
+    /// <summary>Every "## …" section of the note ("\n" text): where it starts and ends, and its heading.</summary>
+    private static List<(int Start, int End, string Name)> Sections(string text)
+    {
+        // The template's examples are quoted ("> ## …"): the heading pattern never matches them.
+        var headings = Heading().Matches(text);
+        return headings.Select((h, i) => (h.Index, i + 1 < headings.Count ? headings[i + 1].Index : text.Length, h.Groups["name"].Value.Trim())).ToList();
+    }
+
+    /// <summary>
+    /// Where <paramref name="person"/>'s section is: the one with their id, else the one with their heading. Two
+    /// sections with the same heading and no id to tell them apart are refused rather than guessed.
+    /// </summary>
+    private static (int Start, int End) SectionOf(string text, Person person)
+    {
+        var sections = Sections(text);
+        if (person.Id.Length > 0)
+        {
+            foreach (var section in sections)
+            {
+                if (Parse(text[section.Start..section.End]).FirstOrDefault()?.Ids?.Contains(person.Id, StringComparer.OrdinalIgnoreCase) == true)
+                {
+                    return (section.Start, section.End);
+                }
+            }
+        }
+
+        var named = sections.Where(s => s.Name.Equals(person.Name, StringComparison.CurrentCultureIgnoreCase)).ToList();
+        return named.Count switch
+        {
+            1 => (named[0].Start, named[0].End),
+            0 => throw new IOException($"«{person.Name}» non è più nelle {Note}: la nota è cambiata, riaprila."),
+            _ => throw new IOException($"Nelle {Note} ci sono {named.Count} schede «{person.Name}»: uniscile (🔗 Unisci) o rinominane una."),
+        };
+    }
+
+    private static (string Text, string Newline) ReadNote(string path)
+    {
+        var original = File.ReadAllText(path);
+        return (original.ReplaceLineEndings("\n"), NewlineOf(original));
+    }
+
+    /// <summary>Through a temporary file, as <see cref="VaultWriter"/> does: Obsidian or a sync never sees half a note.</summary>
+    private static void WriteNote(string path, string text, string newline) => VaultWriter.WriteAtomic(path, text.Replace("\n", newline));
 
     private static string NewlineOf(string text) => text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
 
@@ -859,7 +1147,7 @@ public static partial class People
     [GeneratedRegex(@"^##[ \t]+(?<name>[^\n#]+?)[ \t]*$", RegexOptions.Multiline)]
     private static partial Regex Heading();
 
-    [GeneratedRegex(@"^\s*[-*]\s*\*\*(?<name>Compito|Ruolo|Soprannom[ei]|Descrizione|Note|Sentit[ao]|Rapporto|Come comunicare)\s*:?\s*\*\*\s*:?\s*(?<value>.*)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^\s*[-*]\s*\*\*(?<name>Id|Compito|Ruolo|Soprannom[ei]|Alias|Descrizione|Note|Sentit[ao]|Rapporto|Come comunicare)\s*:?\s*\*\*\s*:?\s*(?<value>.*)$", RegexOptions.IgnoreCase)]
     private static partial Regex Field();
 
     [GeneratedRegex(@"\bchi\b|\bcon chi\b|\ba chi\b|\bsentire\b|\bcontatt|\bcomunic|\bparl(are|o|arne)\b|\breferent|\bpersone?\b|\bscriver(e|gli|le)\b|\bchieder(e|gli|le)\b",
@@ -869,7 +1157,8 @@ public static partial class People
 
 /// <summary>What the add/edit form of a person holds (nicknames comma separated).</summary>
 public sealed record PersonFields(
-    string Name, string Nicknames, string Role, string Description, string Notes, string Relationship, string Communication, DateOnly? LastContact);
+    string Name, string Nicknames, string Role, string Description, string Notes, string Relationship, string Communication, DateOnly? LastContact,
+    IReadOnlyList<string>? Ids = null);
 
 /// <summary>A board card naming the person it depends on ([chi:: …]), with that person's card in the Persone note if any.</summary>
 public sealed record PersonOnCard(BoardItem Item, BoardColumn Column, string Name, Person? Person);

@@ -132,18 +132,22 @@ public sealed partial class Conversation
 
     // ---- Search -----------------------------------------------------------------------------------------------
 
-    /// <summary>"/cerca": the lines with the words at once, then the notes about the same thing in other words.</summary>
+    /// <summary>
+    /// "/cerca": the vault's lines with the words at once, then the best pieces by words and by meaning, also from the
+    /// shared notes, the journal and the saved conversations (not the vault lines already listed).
+    /// </summary>
     private async Task SearchAsync(CommandCall call)
     {
         Instant(call.Input, _commands.Search(call.Rest));
-        if (_semantic is null || call.Rest.Trim().Length == 0 || !_options.Value.LocalAi.SemanticSearch)
+        if (_semantic is null || call.Rest.Trim().Length == 0)
         {
             return;
         }
 
-        var hits = await _semantic.SearchAsync(call.Rest, max: 5);
+        var hits = await _semantic.SearchAsync(call.Rest, max: 6, taskId: _currentTask?.Id);
         var words = call.Rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var fresh = hits.Where(h => !words.All(w => h.Text.Contains(w, StringComparison.OrdinalIgnoreCase))).ToList();
+        var fresh = hits.Where(h => h.Kind != Context.SearchSourceKind.Vault || !words.All(w => h.Text.Contains(w, StringComparison.OrdinalIgnoreCase)))
+            .Take(5).ToList();
         if (fresh.Count == 0)
         {
             return;
@@ -153,10 +157,54 @@ public sealed partial class Conversation
         {
             var snippet = string.Join(' ', h.Text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
             snippet = snippet.Length > 180 ? snippet[..180] + "…" : snippet;
-            return $"- [{h.Title} › {h.Heading}]({_commands.ObsidianUri(h.RelativePath)}): {snippet}";
+            var label = h.Heading == h.Title ? h.Title : $"{h.Title} › {h.Heading}";
+            return $"- [{label}]({h.Link ?? _commands.ObsidianUri(h.RelativePath)}): {snippet}";
         });
-        Add(new ChatEntry(Speaker.Local, "**Per significato** (senza le stesse parole)\n\n" + string.Join('\n', lines)));
+        Add(new ChatEntry(Speaker.Local, "**Collegati** (per parole simili o per significato, anche nel diario e nelle conversazioni)\n\n"
+                                         + string.Join('\n', lines)));
         SaveToArchive();
+    }
+
+    // ---- Feedback on the sources ------------------------------------------------------------------------------
+
+    /// <summary>The answers whose sources can still be voted: the question and the sources, by the token in the buttons.</summary>
+    private readonly Dictionary<int, (string Question, IReadOnlyList<string> Sources)> _votable = [];
+
+    private int _nextVote;
+
+    /// <summary>👍 / 👎 under an answer with sources the search can weigh.</summary>
+    private IReadOnlyList<ChatAction> VoteActions(string question, Context.BuiltContext? context)
+    {
+        var keys = context?.VotableKeys() ?? [];
+        if (_semantic?.Feedback is null || keys.Count == 0)
+        {
+            return [];
+        }
+
+        var token = ++_nextVote;
+        _votable[token] = (question, keys);
+        return
+        [
+            new ChatAction("👍 Fonti utili", $"/voto su {token}", "Le note usate erano quelle giuste: le cercherò un po' più spesso"),
+            new ChatAction("👎 Fonti sbagliate", $"/voto giu {token}", "Le note usate non c'entravano: le cercherò un po' meno"),
+        ];
+    }
+
+    /// <summary>"/voto su|giu N" (from the buttons): writes the vote on this PC; the search weighs it from now on.</summary>
+    private Task VoteAsync(CommandCall call)
+    {
+        var parts = call.Rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length != 2 || !int.TryParse(parts[1], out var token) || !_votable.Remove(token, out var voted) || _semantic?.Feedback is not { } feedback)
+        {
+            AddSystem("Questo voto non vale più: le fonti di quella risposta non sono più in memoria.");
+            return Task.CompletedTask;
+        }
+
+        var vote = parts[0].Equals("su", StringComparison.OrdinalIgnoreCase) ? 1 : -1;
+        AddSystem(feedback.Record(voted.Question, voted.Sources, vote)
+            ? vote > 0 ? "👍 Grazie: cercherò quelle note un po' più spesso." : "👎 Grazie: cercherò quelle note un po' meno."
+            : "Non riesco a salvare il voto.");
+        return Task.CompletedTask;
     }
 
     // ---- Drafts, attachments, titles --------------------------------------------------------------------------

@@ -15,6 +15,8 @@
   <ItemGroup>
     <!-- The flow template a new project's vault is created from (see FlowTemplate). -->
     <EmbeddedResource Include="FlowTemplate\**\*.md" LogicalName="FlowTemplate/%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- The wording of the prompts sent to the models (see Prompts/PromptLibrary). -->
+    <EmbeddedResource Include="Prompts\**\*.md" LogicalName="Prompts/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

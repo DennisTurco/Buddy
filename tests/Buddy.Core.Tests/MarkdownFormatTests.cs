@@ -64,3 +64,35 @@ public class MarkdownFormatTests
         Assert.That(r.Text, Does.StartWith("prima\n\n| Colonna | Colonna |\n|---|---|\n| | |\n\ndopo"));
     }
 }
+
+public class IndentTests
+{
+    [Test]
+    public void Tab_on_a_selection_indents_every_line_it_touches_but_not_empty_ones()
+    {
+        var text = "prima\nif (x)\n\n    y();\ndopo";
+        var r = MarkdownFormat.Indent(text, 8, 20, outdent: false); // from inside "if (x)" to inside "y();"
+        Assert.That(r.Text, Is.EqualTo("prima\n\tif (x)\n\n\t    y();\ndopo"));
+        Assert.That(r.Text[r.SelectionStart..r.SelectionEnd], Is.EqualTo(text[8..20].Replace("\n    y", "\n\t    y")));
+    }
+
+    [Test]
+    public void Whole_lines_selected_keep_the_next_line_alone()
+    {
+        var r = MarkdownFormat.Indent("a\nb\nc", 0, 4, outdent: false);
+        Assert.That(r.Text, Is.EqualTo("\ta\n\tb\nc"));
+        Assert.That(r.Text[r.SelectionStart..r.SelectionEnd], Is.EqualTo("\ta\n\tb\n"));
+    }
+
+    [Test]
+    public void Shift_tab_removes_a_tab_or_up_to_four_spaces()
+    {
+        var r = MarkdownFormat.Indent("\ta\n      b\n c\nd", 0, 13, outdent: true);
+        Assert.That(r.Text, Is.EqualTo("a\n  b\nc\nd"));
+        Assert.That(r.Text[r.SelectionStart..r.SelectionEnd], Is.EqualTo("a\n  b\nc"));
+
+        var caret = MarkdownFormat.Indent("x\n\tcodice", 5, 5, outdent: true);
+        Assert.That(caret.Text, Is.EqualTo("x\ncodice"));
+        Assert.That((caret.SelectionStart, caret.SelectionEnd), Is.EqualTo((4, 4)));
+    }
+}

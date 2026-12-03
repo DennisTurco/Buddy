@@ -1,0 +1,28 @@
+{
+  "kind": "call-clean",
+  "description": "Un aggiornamento veloce senza decisioni né azioni: le sezioni restano vuote invece di inventare.",
+  "me": "Andrea Galli",
+  "people": [
+    "## Sara Conti",
+    "",
+    "- **Compito:** tester"
+  ],
+  "input": {
+    "title": "Aggiornamento",
+    "date": "2026-11-18",
+    "participants": ["io", "Sara"],
+    "transcript": [
+      "sara: ciao, volevo solo dirti che la regressione di ieri è passata tutta",
+      "andrea: ottimo, grazie, allora la versione resta quella",
+      "sara: sì sì, niente da fare per ora, ci sentiamo la settimana prossima",
+      "andrea: a presto"
+    ]
+  },
+  "expect": {
+    "parses": true,
+    "participants": ["Sara Conti"],
+    "decisions": "empty",
+    "actions": "empty",
+    "summary": ["regressione"]
+  }
+}

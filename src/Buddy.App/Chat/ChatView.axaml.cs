@@ -1410,6 +1410,28 @@ public partial class ChatView : UserControl
         }
     }
 
+    /// <summary>
+    /// A message's links of the buddy's own: "buddy:riapri/ID" (a saved conversation found by the search) reopens it.
+    /// Everything else opens as before.
+    /// </summary>
+    private void OnMessageMarkdownLoaded(object? sender, RoutedEventArgs e)
+    {
+        if (sender is MarkdownView view && view.LinkHandler is null)
+        {
+            view.LinkHandler = link =>
+            {
+                if (!link.StartsWith(Buddy.Core.Context.SearchSources.ConversationLinkPrefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+
+                ScrollToEnd(force: true);
+                _ = _conversation.SendAsync("/riapri " + link[Buddy.Core.Context.SearchSources.ConversationLinkPrefix.Length..]);
+                return true;
+            };
+        }
+    }
+
     private async void OnExplainItClick(object? sender, RoutedEventArgs e)
     {
         ScrollToEnd(force: true);

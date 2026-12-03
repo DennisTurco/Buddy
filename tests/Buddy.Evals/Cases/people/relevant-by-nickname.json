@@ -1,0 +1,20 @@
+{
+  "kind": "people-relevant",
+  "description": "Una domanda che usa il soprannome: trova solo quella persona (senza modello).",
+  "people": [
+    "## Paolo Ferri",
+    "",
+    "- **Soprannome:** Paolino, pferri",
+    "- **Compito:** product owner",
+    "",
+    "## Paolo Russo",
+    "",
+    "- **Compito:** sviluppatore mobile",
+    "",
+    "## Laura Neri",
+    "",
+    "- **Compito:** DBA"
+  ],
+  "input": { "question": "devo sentire Paolino per la data del rilascio?" },
+  "expect": { "relevant": ["Paolo Ferri"], "exactly": true }
+}

@@ -260,7 +260,9 @@ public partial class ProjectWindow
         try
         {
             var path = NoteTitled(Glossary.Note) is { } note ? FullPath(note.RelativePath) : FullPath(Glossary.Note + ".md");
-            var added = Glossary.AddMissing(path, terms, Path.GetFileNameWithoutExtension(relativePath));
+            var call = Path.GetFileNameWithoutExtension(relativePath);
+            var (added, _) = AiChanges.Write(path, $"call «{call}»", $"termini nel {Glossary.Note}: {string.Join(", ", terms.Select(t => t.Term))}",
+                () => Glossary.AddMissing(path, terms, call));
             if (added.Count > 0)
             {
                 _callTerms[relativePath] = added;

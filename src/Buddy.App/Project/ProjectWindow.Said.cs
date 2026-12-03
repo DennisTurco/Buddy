@@ -230,6 +230,22 @@ public partial class ProjectWindow
         {
             await SetSaidDoneAsync(local[SaidUndone.Length..], done: false);
         }
+        else if (local.StartsWith(AiChangeUndoAction, StringComparison.Ordinal))
+        {
+            await UndoAiChangeAsync(local[AiChangeUndoAction.Length..]);
+        }
+        else if (local.StartsWith(AiChangeOpenAction, StringComparison.Ordinal))
+        {
+            OpenAiChangeFile(local[AiChangeOpenAction.Length..]);
+        }
+        else if (local.StartsWith(PersonAliasAction, StringComparison.Ordinal))
+        {
+            await AddPersonAliasesAsync(local[PersonAliasAction.Length..]);
+        }
+        else if (local.StartsWith(PersonMergeAction, StringComparison.Ordinal))
+        {
+            await MergePeopleAsync(local[PersonMergeAction.Length..]);
+        }
         else if (local.StartsWith(ChatCommandAction, StringComparison.Ordinal))
         {
             ChatCommandRequested?.Invoke(local[ChatCommandAction.Length..]); // a command of the buddy, e.g. /rifletti

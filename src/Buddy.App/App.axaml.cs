@@ -106,6 +106,7 @@ public partial class App : Application
         _host.Services.GetRequiredService<Buddy.Core.Claude.ClaudePlanUsage>().Start(TimeSpan.FromMinutes(2)); // the 5-hour and weekly bars, as in Claude Code
         var conversation = _host.Services.GetRequiredService<Conversation>();
         conversation.Archive = new ConversationArchive(Path.Combine(SettingsStore.Folder, "conversations"));
+        Buddy.Core.Vault.AiChanges.Folder = Path.Combine(SettingsStore.Folder, "ai-changes"); // "Modifiche dell'AI": what it wrote, to undo
         conversation.LogFolder = _logs.Folder;
         conversation.RestartRequested = () => Dispatcher.UIThread.Post(() => Restart());
 
@@ -335,8 +336,11 @@ public partial class App : Application
         _ = _host.Services.GetRequiredService<Buddy.Core.Llm.OllamaClient>().WarmUpAsync();
 
         // The notes' vectors for the search by meaning, computed in the background (only what changed since last time).
+        // The search also reads the saved conversations and weighs the 👍 / 👎 given to the sources (all on this PC).
         var semantic = _host.Services.GetRequiredService<Buddy.Core.Context.SemanticIndex>();
         semantic.CacheFile = Path.Combine(SettingsStore.Folder, "embeddings.json");
+        semantic.ConversationsFolder = Path.Combine(SettingsStore.Folder, "conversations");
+        semantic.Feedback = new Buddy.Core.Context.SourceFeedback(Path.Combine(SettingsStore.Folder, "feedback.jsonl"));
         _ = Task.Run(() => semantic.WarmUpAsync());
         _host.Services.GetRequiredService<Buddy.Core.Mentor.MentorService>().Start();
     }

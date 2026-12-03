@@ -82,7 +82,7 @@
                 <StackPanel>
                     <!-- Markdown also while streaming: redrawn a few times a second (IsLive), the final text at once. -->
                     <chat:MarkdownView Classes="message" Markdown="{Binding Text, Converter={StaticResource HideQuickReplies}}" IsLive="{Binding IsStreaming}"
-                                       IsVisible="{Binding !IsWaiting}" />
+                                       IsVisible="{Binding !IsWaiting}" Loaded="OnMessageMarkdownLoaded" />
                     <!-- Waiting for the first words: three dots pulsing one after the other, and what is going on. -->
                     <StackPanel Classes="typing" Orientation="Horizontal" Spacing="4" Margin="2,6,2,5" IsVisible="{Binding IsWaiting}">
                         <Ellipse Classes="dot d1" VerticalAlignment="Center" />

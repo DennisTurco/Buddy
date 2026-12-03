@@ -128,7 +128,7 @@ public class MentorBehaviourTests
             new IdleActivity(), new StoppedClock(LateMonday), Options.Create(settings), statePath: Path.Combine(_root, "mentor-state.json"));
 
         mentor.AddPeopleFromCards();
-        Assert.That(File.ReadAllText(people), Does.Contain("## Gino Neri\n\n- **Note:** aggiunta in automatico dal task T-1 (2026-11-02): da completare"));
+        Assert.That(File.ReadAllText(people), Does.Contain("## Gino Neri\n\n- **Id:** gino-neri\n- **Note:** aggiunta in automatico dal task T-1 (2026-11-02): da completare"));
         Assert.That(People.Parse(File.ReadAllText(people)), Has.Count.EqualTo(2), "Chicca already has a card");
         mentor.AddPeopleFromCards();
         Assert.That(People.Parse(File.ReadAllText(people)), Has.Count.EqualTo(2), "only once");

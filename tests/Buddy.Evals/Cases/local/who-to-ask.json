@@ -1,0 +1,28 @@
+{
+  "kind": "local-answer",
+  "description": "Il modello locale, con il contesto che costruisce l'app dalle note: indica la persona giusta per l'argomento.",
+  "people": [
+    "# Persone",
+    "",
+    "## Laura Neri",
+    "",
+    "- **Compito:** DBA",
+    "- **Descrizione:** database di produzione e migrazioni",
+    "- **Note:** vuole gli script almeno due giorni prima",
+    "",
+    "## Sara Conti",
+    "",
+    "- **Compito:** tester",
+    "- **Descrizione:** test di regressione e ambiente di collaudo"
+  ],
+  "input": {
+    "question": "con chi parlo della migrazione della tabella ordini?",
+    "notes": {
+      "Scheda progetto.md": ["# Scheda progetto", "", "Gestionale ordini di un'azienda inventata, Orto Digitale."]
+    }
+  },
+  "expect": {
+    "contains": ["Laura"],
+    "maxChars": 1500
+  }
+}

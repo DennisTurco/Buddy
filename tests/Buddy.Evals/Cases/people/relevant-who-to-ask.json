@@ -1,0 +1,16 @@
+{
+  "kind": "people-relevant",
+  "description": "«Con chi parlo di…» senza nomi: entrano tutte le schede, così il modello può scegliere (senza modello).",
+  "people": [
+    "## Laura Neri",
+    "",
+    "- **Compito:** DBA",
+    "- **Descrizione:** database di produzione e migrazioni",
+    "",
+    "## Sara Conti",
+    "",
+    "- **Compito:** tester"
+  ],
+  "input": { "question": "con chi parlo delle migrazioni del database?" },
+  "expect": { "relevant": ["Laura Neri", "Sara Conti"] }
+}

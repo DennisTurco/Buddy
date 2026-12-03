@@ -19,7 +19,7 @@ namespace Buddy.App.Project;
 public partial class ProjectWindow
 {
     /// <summary>The built-in generic pages (also in <see cref="Views"/>).</summary>
-    private static readonly HashSet<string> GenericPages = ["week", "costs", "decisions", "glossary", "people", "episodes", "profile", "calls", "registry", "commitments", "prs"];
+    private static readonly HashSet<string> GenericPages = ["week", "costs", "decisions", "glossary", "people", "episodes", "profile", "calls", "registry", "commitments", "prs", "aichanges"];
 
     private const string PagePrefix = "page:";
     private const string NewPageKey = "page:+";
@@ -127,6 +127,7 @@ public partial class ProjectWindow
                 "glossary" => GlossaryPage(filter),
                 "people" => PeoplePage(filter),
                 "episodes" => EpisodesPage(filter),
+                "aichanges" => AiChangesPage(filter),
                 "profile" => ProfilePage(filter),
                 "calls" => CallsPage(filter),
                 "registry" => RegistryPage(filter),
@@ -275,6 +276,9 @@ public partial class ProjectWindow
                 break;
             case "person:contacted":
                 await MarkContactedAsync();
+                break;
+            case "person:merge":
+                await MergePeopleAsync();
                 break;
             case "person:prepare":
                 await PrepareConversationAsync();
@@ -526,10 +530,24 @@ public partial class ProjectWindow
     {
         var note = NoteTitled(People.Note);
         var people = note is null ? [] : People.Parse(note.Content);
+        if (note is not null && people.Any(p => p.Id.Length == 0))
+        {
+            // Once per note: everyone gets a stable id (the vault watcher then shows the note as written).
+            try
+            {
+                People.EnsureIds(FullPath(note.RelativePath));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Read-only or busy: the ids are written at the next edit.
+            }
+        }
+
         var others = _vault.Notes.Where(n => note is null || n.RelativePath != note.RelativePath).ToList();
         var onCards = _board is null ? [] : People.OnCards(_board, people);
         var episodes = Episodes.Read(Episodes.PathFor(_settings));
         var said = Said.All(_vault, _settings.ProjectPath); // the registry and the calls: what each one said or owes
+        var duplicates = People.LikelyDuplicates(people);
         var cards = people
             .Where(p => filter.Length == 0 || p.Raw.Contains(filter, StringComparison.CurrentCultureIgnoreCase))
             .Select(p =>
@@ -585,6 +603,12 @@ public partial class ProjectWindow
                     chips.Add(new Chip("senza note su quando sentirla", ChipKind.Warm));
                 }
 
+                var twins = duplicates.Where(d => d.First == p || d.Second == p).Select(d => d.First == p ? d.Second : d.First).ToList();
+                if (twins.Count > 0)
+                {
+                    chips.Add(new Chip("🔗 forse è anche " + string.Join(", ", twins.Select(t => t.Name)), ChipKind.Warm));
+                }
+
                 var body = new StringBuilder();
                 // A list stays a list (each line an item); a single line is inline after its label.
                 void Section(string? label, string value)
@@ -638,7 +662,10 @@ public partial class ProjectWindow
                 {
                     Actions = [new PageCardAction("🧠 Cosa ci siamo detti", $"Claude riassume cosa ti sei detto con {p.Name}: accordi, impegni aperti, decisioni, con le fonti",
                         Buddy.Core.Vault.SaidQuery.Prompt($"Cosa ci siamo detti con {p.Name}? Accordi, impegni aperti (suoi e miei), decisioni e cose utili da ricordare, dalla più recente.",
-                            said, CallTranscripts.List(_vault), people, _settings.Mentor.UserName, _settings.ProjectPath, today))],
+                            said, CallTranscripts.List(_vault), people, _settings.Mentor.UserName, _settings.ProjectPath, today)),
+                        new PageCardAction("🏷 Alias…", $"Aggiungi altri nomi con cui compare {p.Name}: soprannomi, utente GitHub, nickname", "") { Local = PersonAliasAction + p.Name },
+                        new PageCardAction("🔗 Unisci…", $"{p.Name} è scritta due volte? Scegli l'altra scheda: diventa un alias di questa e le informazioni si uniscono", "")
+                            { Local = PersonMergeAction + p.Name }],
                 };
             }).ToList();
         return new PageContent(
@@ -649,6 +676,7 @@ public partial class ProjectWindow
                 new PageButton("＋ Nuova persona", "person:new", "Una scheda in Persone.md: nome, soprannome, compito, descrizione e note"),
                 new PageButton("🗣 Prepara conversazione…", "person:prepare",
                     "Come impostare una conversazione con una persona e la bozza del primo messaggio (anche /prepara in chat)"),
+                new PageButton("🔗 Unisci persone…", "person:merge", "Due schede della stessa persona (nome, utente GitHub, soprannome): una diventa alias dell'altra"),
                 new PageButton("✅ Ho sentito…", "person:contacted", "Segna che oggi hai sentito una persona (anche /sentita nome in chat)"),
                 new PageButton("📄 Apri la nota", "person:note", "La nota Persone.md così com'è scritta nel vault"),
             ],
@@ -667,7 +695,7 @@ public partial class ProjectWindow
 
         var values = await Settings.Dialogs.FormAsync(this, person is null ? "Nuova persona" : $"Modifica «{person.Name}»",
             new Settings.Dialogs.Field("Nome", person?.Name ?? "", Required: true),
-            new Settings.Dialogs.Field("Soprannome (come la chiamate di solito; più di uno separati da virgola)", person?.Nicknames ?? ""),
+            new Settings.Dialogs.Field("Soprannomi e alias (come la chiamate, utente GitHub, nickname…; separati da virgola)", person?.Nicknames ?? ""),
             new Settings.Dialogs.Field("Compito (ruolo nel progetto, es. product owner, DBA, tester)", person?.Role ?? ""),
             new Settings.Dialogs.Field("Descrizione (di cosa si occupa, per cosa sentirla)", person?.Description ?? "", Multiline: true, Height: 80),
             new Settings.Dialogs.Field("Rapporto (cosa serve per lavorarci bene, non un giudizio sulla persona)", person?.Relationship ?? "",
@@ -726,13 +754,97 @@ public partial class ProjectWindow
             return;
         }
 
-        if (await WriteAsync(() => People.Update(FullPath(note.RelativePath), person.Name, edited)))
+        if (await WriteAsync(() => People.Update(FullPath(note.RelativePath), person.Id.Length > 0 ? person.Id : person.Name, edited, expected: person.Raw)))
         {
             if (filter.Equals(person.Name, StringComparison.CurrentCultureIgnoreCase) && edited.Name.Trim() != person.Name)
             {
                 Filter.Text = edited.Name.Trim(); // renamed while the page showed just them: keep showing them
             }
 
+            AfterEdit();
+        }
+    }
+
+    /// <summary>Card buttons of a person: "person:alias:Name" adds aliases, "person:merge:Name" joins a duplicate into them.</summary>
+    private const string PersonAliasAction = "person:alias:";
+
+    private const string PersonMergeAction = "person:merge:";
+
+    /// <summary>"🏷 Alias…": more names the person goes by, added to their nicknames (so they are recognised and not added again).</summary>
+    private async Task AddPersonAliasesAsync(string name)
+    {
+        if (NoteTitled(People.Note) is not { } note || People.Find(People.Parse(note.Content), name) is not { } person)
+        {
+            return;
+        }
+
+        var aliases = await Settings.Dialogs.AskAsync(this, $"Alias di {person.Name}",
+            "Altri nomi con cui compare (soprannome, utente GitHub, nickname nelle call…), separati da virgola."
+            + (person.Nicknames.Count > 0 ? $"\nHa già: {string.Join(", ", person.Nicknames)}." : ""));
+        if (string.IsNullOrWhiteSpace(aliases))
+        {
+            return;
+        }
+
+        if (await WriteAsync(() => People.AddAliases(FullPath(note.RelativePath), person.Name, aliases)))
+        {
+            AfterEdit();
+        }
+    }
+
+    /// <summary>
+    /// "🔗 Unisci…": two cards of the same person become one. The one kept is <paramref name="keep"/> (from its card) or
+    /// the first chosen; the other is chosen from the list, the likely duplicates first. Asks before writing.
+    /// </summary>
+    private async Task MergePeopleAsync(string? keep = null)
+    {
+        if (NoteTitled(People.Note) is not { } note)
+        {
+            await Settings.Dialogs.ShowMessageAsync(this, "Aggiungi prima qualcuno con «＋ Nuova persona».");
+            return;
+        }
+
+        var people = People.Parse(note.Content);
+        if (people.Count < 2)
+        {
+            await Settings.Dialogs.ShowMessageAsync(this, "Servono almeno due persone per unirle.");
+            return;
+        }
+
+        var duplicates = People.LikelyDuplicates(people);
+        bool Twins(Person p, Person? of) => of is null
+            ? duplicates.Any(d => d.First == p || d.Second == p)
+            : duplicates.Any(d => (d.First == p && d.Second == of) || (d.First == of && d.Second == p));
+        IReadOnlyList<Settings.Dialogs.Choice> Ordered(Person? of) =>
+            people.Where(p => p != of)
+                .OrderBy(p => Twins(p, of) ? 0 : 1)
+                .Select(p => new Settings.Dialogs.Choice(p.Display, (Twins(p, of) ? "forse doppione · " : "") + p.Role, p.Name))
+                .ToList();
+
+        keep ??= await Settings.Dialogs.PickAsync(this, "Unisci persone", "Quale scheda tieni? (il suo nome resta quello principale)", Ordered(null));
+        if (keep is null || People.Find(people, keep) is not { } kept)
+        {
+            return;
+        }
+
+        var other = await Settings.Dialogs.PickAsync(this, "Unisci persone",
+            $"Quale scheda è sempre {kept.Name}? Il suo nome e i suoi soprannomi diventano alias di {kept.Name}, le informazioni si uniscono e la sua scheda sparisce.",
+            Ordered(kept));
+        if (other is null || People.Find(people, other) is not { } duplicate)
+        {
+            return;
+        }
+
+        if (!await Settings.Dialogs.ConfirmAsync(this,
+                $"Unisco «{duplicate.Display}» in «{kept.Display}»?\n\n«{duplicate.Name}» diventa un alias di {kept.Name}; descrizione, note e come comunicare si sommano "
+                + $"e la scheda di {duplicate.Name} viene tolta dalla nota Persone.", "Unisci"))
+        {
+            return;
+        }
+
+        if (await WriteAsync(() => People.Merge(FullPath(note.RelativePath), kept.Id.Length > 0 ? kept.Id : kept.Name,
+                duplicate.Id.Length > 0 ? duplicate.Id : duplicate.Name, kept.Raw, duplicate.Raw)))
+        {
             AfterEdit();
         }
     }
@@ -931,7 +1043,11 @@ public partial class ProjectWindow
         }
 
         Episode? saved = null;
-        if (await WriteAsync(() => saved = Episodes.Update(path, episode.Key, _ => edited)) && saved is not null)
+        if (await WriteAsync(() => saved = Episodes.Update(path, episode.Key, current =>
+                // Changed while the form was open (the mentor's analysis or reflection, Obsidian): not overwritten.
+                current.Raw.ReplaceLineEndings("\n").Trim() == episode.Raw.ReplaceLineEndings("\n").Trim()
+                    ? edited
+                    : throw new VaultConflictException(Episodes.FileName))) && saved is not null)
         {
             if (edited.Facts != episode.Facts || edited.Reaction != episode.Reaction || edited.Outcome != episode.Outcome
                 || !edited.People.SequenceEqual(episode.People))

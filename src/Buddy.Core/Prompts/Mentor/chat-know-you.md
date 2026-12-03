@@ -1,0 +1,1 @@
+Fai UNA domanda per conoscerlo meglio come persona e come lavoratore (cosa lo motiva, come affronta lo stress o un errore, cosa gli piace del suo lavoro, come preferisce imparare, un valore importante). Tono caldo e non invadente; scegli un aspetto che il profilo personale non copre ancora.

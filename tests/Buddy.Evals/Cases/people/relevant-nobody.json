@@ -1,0 +1,15 @@
+{
+  "kind": "people-relevant",
+  "description": "Una domanda tecnica che non riguarda nessuno: nessuna scheda nel contesto (senza modello).",
+  "people": [
+    "## Laura Neri",
+    "",
+    "- **Compito:** DBA",
+    "",
+    "## Sara Conti",
+    "",
+    "- **Compito:** tester"
+  ],
+  "input": { "question": "come si configura il livello dei log in sviluppo?" },
+  "expect": { "relevant": [], "exactly": true }
+}

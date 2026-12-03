@@ -40,6 +40,7 @@ public partial class ProjectWindow : Window
         ("glossary", "📖  Glossario", "Glossario"),
         ("people", "👥  Persone", "Persone"),
         ("episodes", "📓  Episodi", "Episodi"),
+        ("aichanges", "🤖  Modifiche dell'AI", "Modifiche dell'AI"),
         ("profile", "🪞  Il mio profilo", "Il mio profilo"),
         ("calls", "🎙  Trascrizioni", "Trascrizioni delle call"),
         ("registry", "📒  Registro", "Registro: cosa ci si è detti"),
@@ -2186,6 +2187,26 @@ public partial class ProjectWindow : Window
     /// <summary>Ctrl+B bold, Ctrl+I italic, Ctrl+E code, Ctrl+K link: while typing they win over the window's shortcuts.</summary>
     private void OnNoteEditorKeyDown(object? sender, KeyEventArgs e)
     {
+        // Tab on a selection indents its lines (instead of replacing it with a tab); Shift+Tab takes one level away.
+        if (e.Key == Key.Tab && (e.KeyModifiers & ~KeyModifiers.Shift) == KeyModifiers.None)
+        {
+            var outdent = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+            if (outdent || NoteEditor.SelectionStart != NoteEditor.SelectionEnd)
+            {
+                e.Handled = true;
+                var indented = Buddy.Core.Text.MarkdownFormat.Indent(NoteEditor.Text ?? "", NoteEditor.SelectionStart, NoteEditor.SelectionEnd, outdent);
+                if (indented.Text != (NoteEditor.Text ?? ""))
+                {
+                    NoteEditor.Text = indented.Text;
+                }
+
+                NoteEditor.SelectionStart = indented.SelectionStart;
+                NoteEditor.SelectionEnd = indented.SelectionEnd;
+            }
+
+            return;
+        }
+
         if (!e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Shift))
         {
             return;
@@ -2540,7 +2561,7 @@ public partial class ProjectWindow : Window
         var checklists = TestNotes.ManualTests(_vault, _settings.TaskIdPattern);
         // The rest of the Obsidian vault is read once per window: links resolved there are not broken.
         _elsewhere ??= VaultHealth.TitlesElsewhere(_settings.ProjectPath);
-        var all = VaultHealth.Check(_board, _graph, checklists, today, int.MaxValue, _elsewhere, _settings.ProjectPath);
+        var all = VaultHealth.Check(_board, _graph, checklists, today, int.MaxValue, _elsewhere, _settings.ProjectPath, _settings.Mentor.StaleFactDays);
         HealthPanel.IsVisible = true;
         HealthList.ItemsSource = all.Take(8).ToList();
         HealthOk.IsVisible = all.Count == 0;

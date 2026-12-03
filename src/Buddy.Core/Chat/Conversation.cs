@@ -370,14 +370,26 @@ public sealed partial class Conversation : INotifyPropertyChanged, IAsyncDisposa
         await CloseClaudeAsync();
         _local.Reset();
         _resumeSession = null;
+        var closedId = _conversationId;
         _conversationId = ConversationArchive.NewId();
         OnUi(() =>
         {
+            var closed = Entries.ToList();
             _pendingReply = null;
             Entries.Clear();
             Notify(nameof(HasPendingReply));
+            if (closed.Count > 0)
+            {
+                ConversationClosed?.Invoke(closedId, closed);
+            }
         });
     }
+
+    /// <summary>The id of the conversation on screen (as saved in <see cref="Archive"/>): /riapri id reopens it.</summary>
+    public string ConversationId => _conversationId;
+
+    /// <summary>Raised when the conversation on screen is replaced by a new one (its id and messages): the mentor may read it.</summary>
+    public event Action<string, IReadOnlyList<ChatEntry>>? ConversationClosed;
 
     /// <summary>
     /// Reopens a saved conversation: its messages come back and the next message to Claude resumes its session
@@ -848,6 +860,7 @@ public sealed partial class Conversation : INotifyPropertyChanged, IAsyncDisposa
         Commands.Add(new("/modello", "mostra o cambia il modello (anche dal nome in alto)", "[fable|opus|sonnet|haiku|locale <nome>]"),
             call => ModelCommandAsync(call.Input, call.Rest));
         Commands.Add(new("/riprendi", "dove ero rimasto: task, ultima conversazione, modifiche, test"), call => ResumeAsync(call.Input));
+        Commands.Add(new("/voto", "👍 / 👎 sulle fonti di una risposta (dai pulsanti)", "su|giu N", Hidden: true), VoteAsync);
         Commands.Add(new("/riapri", "riapre una conversazione salvata", "ID", Hidden: true), async call =>
         {
             if (Archive?.List(ConversationArchive.MaxConversations).FirstOrDefault(c => c.Id == call.Rest) is { } toOpen)
@@ -1123,7 +1136,12 @@ public sealed partial class Conversation : INotifyPropertyChanged, IAsyncDisposa
 
             if (_local.LastContext?.SourcesMarkdown() is { } sources)
             {
-                OnUi(() => answer.Text += $"\n\n{sources}");
+                var votes = VoteActions(question, _local.LastContext);
+                OnUi(() =>
+                {
+                    answer.Text += $"\n\n{sources}";
+                    answer.Actions = [.. answer.Actions, .. votes];
+                });
             }
 
             OnUi(() => answer.CanEscalate = true);

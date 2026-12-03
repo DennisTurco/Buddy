@@ -16,16 +16,7 @@ public static partial class IdeaGenerator
     public static string BuildPrompt(ProjectBoard board, string? scheda, string request, int count)
     {
         var prompt = new StringBuilder();
-        prompt.AppendLine($"Sei un collaboratore del progetto descritto qui sotto. Proponi esattamente {count} idee concrete in italiano per questa richiesta:");
-        prompt.AppendLine();
-        prompt.AppendLine($"«{request.Trim()}»");
-        prompt.AppendLine();
-        prompt.AppendLine("Regole:");
-        prompt.AppendLine($"- Rispondi SOLO con {count} righe che iniziano con \"- \", una idea per riga, niente altro (niente titoli, premesse o conclusioni).");
-        prompt.AppendLine("- Ogni idea è una frase sola, al massimo 160 caratteri, abbastanza precisa da diventare un task (cosa fare e dove, se si sa).");
-        prompt.AppendLine("- Non ripetere task già presenti e non riproporre idee rifiutate (elenchi qui sotto).");
-        prompt.AppendLine("- Niente ID, date, priorità o stime: le assegna lo smistamento.");
-        prompt.AppendLine("- Non leggere né modificare file: basta il contesto qui sotto.");
+        prompt.Append(Prompts.PromptLibrary.Render("Ideas/ideas", ("count", count), ("request", request.Trim())).ReplaceLineEndings()).AppendLine();
 
         if (board.Status.Count > 0)
         {

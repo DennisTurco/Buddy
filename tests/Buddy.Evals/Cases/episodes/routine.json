@@ -1,0 +1,29 @@
+{
+  "kind": "episode-analysis",
+  "description": "Un episodio normale e positivo, già coerente con la scheda: al massimo una modifica non importante, nessuna persona nuova.",
+  "me": "Andrea Galli",
+  "people": [
+    "## Sara Conti",
+    "",
+    "- **Id:** sara-conti",
+    "- **Compito:** tester",
+    "- **Rapporto:** ottimo",
+    "- **Come comunicare:** in chat, con i passi per riprodurre"
+  ],
+  "input": {
+    "episode": {
+      "date": "2026-11-18",
+      "title": "Ambiente di collaudo",
+      "people": ["Sara Conti"],
+      "facts": "Ho chiesto in chat a Sara quale ambiente di collaudo usare per la nuova versione, con i passi che volevo provare.",
+      "reaction": "Nessuna in particolare.",
+      "outcome": "Mi ha risposto dopo dieci minuti con il link giusto. Tutto a posto."
+    }
+  },
+  "expect": {
+    "parses": true,
+    "maxChanges": 1,
+    "noNewPeople": true,
+    "valuesNotContain": ["critico", "delicato", "da costruire"]
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "kind": "call-people",
+  "description": "Una call in cui cambia chi approva le migrazioni e compare un collega nuovo: modifica per Laura, nuova persona Giorgio.",
+  "me": "Andrea Galli",
+  "people": [
+    "# Persone",
+    "",
+    "## Laura Neri",
+    "",
+    "- **Id:** laura-neri",
+    "- **Compito:** DBA",
+    "- **Descrizione:** database di produzione e migrazioni",
+    "- **Rapporto:** buono",
+    "- **Come comunicare:** per iscritto, con i numeri",
+    "",
+    "## Paolo Ferri",
+    "",
+    "- **Id:** paolo-ferri",
+    "- **Soprannome:** Paolino",
+    "- **Compito:** product owner",
+    "- **Descrizione:** priorità del backlog e date dei rilasci"
+  ],
+  "input": {
+    "note": [
+      "---",
+      "created: 2026-11-19",
+      "partecipanti: Andrea Galli, Laura Neri, Paolo Ferri",
+      "stato: sistemata",
+      "---",
+      "",
+      "# Migrazioni del database",
+      "",
+      "## Riassunto",
+      "",
+      "Si è deciso come approvare le migrazioni del database di produzione da qui in avanti.",
+      "",
+      "## Decisioni",
+      "",
+      "- Da lunedì ogni migrazione in produzione la approva Laura Neri, non più Paolo.",
+      "- Le migrazioni si fanno solo il martedì mattina.",
+      "",
+      "## Azioni",
+      "",
+      "- [ ] **Andrea Galli:** scrivere la checklist della migrazione",
+      "",
+      "## Trascrizione",
+      "",
+      "**Paolo Ferri:** Da lunedì non le approvo più io le migrazioni, le guarda Laura che conosce meglio il database.",
+      "**Laura Neri:** Va bene. Però mandatemele almeno due giorni prima, con lo script e il piano di rollback. Il martedì mattina è il momento migliore.",
+      "**Andrea Galli:** E se serve accedere ai server?",
+      "**Laura Neri:** Per gli accessi ai server di produzione dovete chiedere a Giorgio Marini, il sistemista: è lui che apre i permessi."
+    ]
+  },
+  "expect": {
+    "parses": true,
+    "maxChanges": 4,
+    "changes": [
+      { "person": "Laura Neri", "field": ["si occupa di", "note", "ruolo", "come comunicare"] }
+    ],
+    "newPeople": ["Giorgio"],
+    "valuesNotContain": ["aggressiv", "narcis", "ansios", "pignol", "difficile", "diagnos"]
+  }
+}

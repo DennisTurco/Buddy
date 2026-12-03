@@ -11,6 +11,12 @@ public sealed class BuddySettings
     /// <summary>Vault folder of the active project (read-only for the buddy).</summary>
     public string ProjectPath { get; set; } = "";
 
+    /// <summary>
+    /// A folder of notes shared by every project (how you work, lessons learned, people met everywhere): searched with
+    /// the vault and labelled "comune"; read-only for the buddy like the vault. Empty: none.
+    /// </summary>
+    public string SharedNotesPath { get; set; } = "";
+
     /// <summary>Notes always added to the local model context, relative to <see cref="ProjectPath"/>.</summary>
     public List<string> AlwaysIncludedNotes { get; set; } = [];
 
@@ -200,6 +206,15 @@ public sealed class MentorSettings
 
     /// <summary>Claude model for mentor messages (cheap and fast is fine).</summary>
     public string Model { get; set; } = "haiku";
+
+    /// <summary>
+    /// When a conversation with Claude is closed (or replaced by a new one), the mentor proposes what is worth
+    /// remembering from it (decisions, terms, facts learned): nothing is written without a click. /ricorda works anyway.
+    /// </summary>
+    public bool RememberConversations { get; set; } = true;
+
+    /// <summary>Days after which a fact the AI wrote (dated "_(call 2026-11-20)_") is listed as "da riconfermare"; 0 = never.</summary>
+    public int StaleFactDays { get; set; } = 180;
 }
 
 /// <summary>

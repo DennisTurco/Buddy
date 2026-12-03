@@ -81,6 +81,11 @@ personality (system prompt), Claude tools allowed without asking, and the chat p
 strip of square frames; `claude-<state>.png` applies only in Claude mode; missing files fall back to the built-in
 character. "Esporta modello" writes the built-in frames there as a starting point.
 
+**Prompts**: the wording of what the buddy asks the models (mentor, local model, calls, people, episodes…) lives in
+`src/Buddy.Core/Prompts/<area>/<name>.md`, built into the app; `{{name}}` marks a value filled in by the code. To change
+one without rebuilding, copy it to `<data>/prompts/<area>/<name>.md` and edit it: that copy wins over the built-in one
+(a placeholder you leave out is simply not used).
+
 Defaults are in `src/Buddy.App/appsettings.json`. Personal values go in `<data>/appsettings.json` (written by
 the settings window), which overrides them. Window position is kept in `<data>/state.json`. Minimal example:
 
@@ -329,6 +334,20 @@ GitHub release.
 **CI.** `.github/workflows/ci.yml` builds and runs every test on Windows and Linux for each push to `master` and each
 pull request. Line endings are LF everywhere (`.gitattributes`, `.cmd` files excepted), so tests on multi-line text do
 not depend on `core.autocrlf`.
+
+**Verificare i prompt.** `tests/Buddy.Evals` ha dei casi di prova per i prompt (`Cases/<area>/<nome>.json`: dati
+inventati, il prompt da usare e i controlli sulla risposta, letta con i parser dell'app). Si lanciano quando si cambia un
+prompt o un modello:
+
+```bash
+dotnet run --project tests/Buddy.Evals -- --dry-run            # controlla i casi e scrive i prompt, senza modelli (anche in CI)
+dotnet run --project tests/Buddy.Evals                         # ogni caso al suo modello (Claude haiku o il modello Ollama configurato)
+dotnet run --project tests/Buddy.Evals -- --filter people/ --model sonnet   # solo alcuni casi, con un altro modello
+```
+
+Prompt, risposte e la tabella dei risultati finiscono in `tests/Buddy.Evals/results/<data-ora>/` (ignorata da git): due
+esecuzioni si confrontano file per file. Esce con 1 se un caso non è valido o fallisce. Di norma usa i prompt dell'app;
+`--user-prompts` usa anche le copie personali in `<data>/prompts`.
 
 **Changing the look.** Colours, fonts and form styles are in `src/Buddy.App/Theme.axaml`; each window has its
 `.axaml`. With the *Avalonia for VS Code* extension (or JetBrains Rider) the `.axaml` files have a live preview,

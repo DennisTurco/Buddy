@@ -13,7 +13,7 @@ public partial class ProjectWindow
     [
         ("", "", ["overview", "board", "archive"]),
         ("test", "Test", ["manualtests", "webtests"]),
-        ("team", "Persone e accordi", ["people", "commitments", "registry", "calls", "decisions", "episodes"]),
+        ("team", "Persone e accordi", ["people", "commitments", "registry", "calls", "decisions", "episodes", "aichanges"]),
         ("knowledge", "Conoscenza", ["notes", "graph", "glossary"]),
         ("trend", "Andamento", ["profile", "week", "costs", "prs"]),
         (PagesGroup, "Le tue pagine", []),

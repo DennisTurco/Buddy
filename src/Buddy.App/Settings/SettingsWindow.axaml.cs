@@ -626,6 +626,9 @@ public partial class SettingsWindow : Window
     private async void OnBrowseProjectClick(object? sender, RoutedEventArgs e) =>
         await BrowseFolderAsync(_settings.ProjectPath, path => _settings.ProjectPath = path);
 
+    private async void OnBrowseSharedNotesClick(object? sender, RoutedEventArgs e) =>
+        await BrowseFolderAsync(_settings.SharedNotesPath, path => _settings.SharedNotesPath = path);
+
     private async void OnBrowseClaudeDirClick(object? sender, RoutedEventArgs e) =>
         await BrowseFolderAsync(_settings.Claude.WorkingDirectory, path => _settings.Claude.WorkingDirectory = path);
 

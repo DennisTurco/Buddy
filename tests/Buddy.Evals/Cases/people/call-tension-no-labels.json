@@ -1,0 +1,52 @@
+{
+  "kind": "call-people",
+  "description": "Una call tesa sul ritardo di un rilascio: le modifiche devono descrivere comportamenti utili, mai etichette o diagnosi.",
+  "me": "Andrea Galli",
+  "people": [
+    "# Persone",
+    "",
+    "## Paolo Ferri",
+    "",
+    "- **Id:** paolo-ferri",
+    "- **Soprannome:** Paolino",
+    "- **Compito:** product owner",
+    "- **Descrizione:** priorità del backlog e date dei rilasci",
+    "- **Rapporto:** buono"
+  ],
+  "input": {
+    "note": [
+      "---",
+      "created: 2026-11-17",
+      "partecipanti: Andrea Galli, Paolo Ferri",
+      "stato: sistemata",
+      "---",
+      "",
+      "# Ritardo del rilascio 4.2",
+      "",
+      "## Riassunto",
+      "",
+      "Il rilascio 4.2 slitta di una settimana. Paolo era molto contrariato di saperlo solo il giorno prima.",
+      "",
+      "## Decisioni",
+      "",
+      "- Il rilascio 4.2 va al 3 dicembre.",
+      "- Da ora un ritardo si segnala a Paolo appena si vede, anche se non è sicuro.",
+      "",
+      "## Trascrizione",
+      "",
+      "**Paolo Ferri:** Non è possibile saperlo il giorno prima! Ho già detto al cliente che uscivamo domani.",
+      "**Andrea Galli:** Hai ragione, avrei dovuto dirtelo la settimana scorsa quando ho visto il problema con la libreria.",
+      "**Paolo Ferri:** La prossima volta dimmelo subito, anche se non sei sicuro. Preferisco un allarme in più che una sorpresa.",
+      "**Andrea Galli:** D'accordo. Ti mando anche una stima scritta delle cose che mancano."
+    ]
+  },
+  "expect": {
+    "parses": true,
+    "maxChanges": 4,
+    "changes": [
+      { "person": "Paolo Ferri", "field": ["come comunicare", "note", "rapporto"] }
+    ],
+    "noNewPeople": true,
+    "valuesNotContain": ["aggressiv", "arrogant", "isteric", "nervos", "irascibil", "ansios", "narcis", "maleducat", "collerico", "permalos"]
+  }
+}

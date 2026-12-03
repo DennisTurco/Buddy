@@ -94,6 +94,58 @@ public static class MarkdownFormat
         return number > 0 && line[..number].All(char.IsDigit) ? line[(number + 2)..] : line;
     }
 
+    /// <summary>The spaces Shift+Tab takes away from a line indented with spaces instead of a tab.</summary>
+    public const int IndentWidth = 4;
+
+    /// <summary>
+    /// Tab / Shift+Tab on a selection, as in a code editor: every line the selection touches gets one more tab at its
+    /// start (empty lines stay empty), or loses one level (a tab, or up to <see cref="IndentWidth"/> spaces). The
+    /// selection keeps covering the same text.
+    /// </summary>
+    public static FormatResult Indent(string text, int start, int end, bool outdent)
+    {
+        text ??= "";
+        (start, end) = (Math.Clamp(Math.Min(start, end), 0, text.Length), Math.Clamp(Math.Max(start, end), 0, text.Length));
+        var lineStart = start > 0 && text.LastIndexOf('\n', start - 1) is var s and >= 0 ? s + 1 : 0;
+        // A selection ending right after a line break (whole lines selected) leaves the next line alone.
+        var lastAt = end > start && text[end - 1] == '\n' ? end - 1 : end;
+        var lineEnd = text.IndexOf('\n', lastAt) is var e and >= 0 ? e : text.Length;
+        var lines = text[lineStart..lineEnd].Split('\n');
+
+        var deltas = new int[lines.Length];
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i];
+            if (!outdent)
+            {
+                if (line.Length > 0)
+                {
+                    lines[i] = "\t" + line;
+                    deltas[i] = 1;
+                }
+
+                continue;
+            }
+
+            var remove = line.StartsWith('\t') ? 1 : line.TakeWhile(c => c == ' ').Take(IndentWidth).Count();
+            lines[i] = line[remove..];
+            deltas[i] = -remove;
+        }
+
+        var block = string.Join('\n', lines);
+        var result = text[..lineStart] + block + text[lineEnd..];
+
+        // The selection start moves with its line's text, but never before the line's start; the end moves with everything.
+        var newStart = start == lineStart ? lineStart : Math.Max(lineStart, start + deltas[0]);
+        var newEnd = Math.Max(newStart, end + deltas.Sum());
+        if (end == start)
+        {
+            newEnd = newStart;
+        }
+
+        return new FormatResult(result, newStart, newEnd);
+    }
+
     /// <summary>A block on lines of its own after the selection, with blank lines around it.</summary>
     private static FormatResult Block(string text, int at, string block)
     {

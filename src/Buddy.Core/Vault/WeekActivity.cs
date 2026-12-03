@@ -76,25 +76,9 @@ public static class WeekActivity
     /// </summary>
     public static string RecapPrompt(DateOnly monday, DateOnly sunday, string week, IReadOnlyList<SaidEntry> open, DateOnly today, string? me)
     {
-        var prompt = new StringBuilder($"""
-            Scrivi il recap della settimana dal {monday.ToString("d MMMM", Italian)} al {sunday.ToString("d MMMM yyyy", Italian)}
-            {(string.IsNullOrWhiteSpace(me) ? "" : $"di {me.Trim()} ")}a partire da quello che è successo giorno per giorno qui sotto (commit, task, impegni,
-            call, accordi e decisioni, persone sentite). Non solo il codice: anche il lavoro organizzativo conta.
-
-            Struttura, breve e concreta:
-            1. **In sintesi**: 2-3 righe su com'è andata la settimana.
-            2. **Portato a termine**: task, impegni chiusi e risultati, raggruppati per argomento (non giorno per giorno).
-            3. **Accordi e decisioni**: cosa è stato deciso o concordato e con chi.
-            4. **Ancora aperto**: impegni in sospeso (tuoi e degli altri), scaduti per primi.
-            5. **Per la prossima settimana**: 2-4 priorità che ne seguono.
-            Cita le call per titolo quando servono. Non inventare niente che non sia qui sotto; se ti serve un dettaglio, leggi le
-            note citate. Non modificare file.
-
-            ## La settimana
-            {week.Trim()}
-
-            ## Impegni ancora aperti (oggi è {today.ToString("d MMMM", Italian)})
-            """);
+        var prompt = new StringBuilder(Prompts.PromptLibrary.Render("Week/recap",
+            ("monday", monday.ToString("d MMMM", Italian)), ("sunday", sunday.ToString("d MMMM yyyy", Italian)),
+            ("who", string.IsNullOrWhiteSpace(me) ? "" : $"di {me.Trim()} "), ("week", week.Trim()), ("today", today.ToString("d MMMM", Italian))));
         prompt.AppendLine();
         if (open.Count == 0)
         {

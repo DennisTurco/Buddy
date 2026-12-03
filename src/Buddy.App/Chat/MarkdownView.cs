@@ -349,11 +349,13 @@ public sealed class MarkdownView : UserControl
 
         public void Execute(object? parameter)
         {
-            // Buddy's own links ("note:", "task:") are never handed to the system: it has no app for them and Windows
-            // would ask to find one in the Store. Where nothing handles them (a view without a handler) they do nothing.
+            // Buddy's own links ("note:", "task:", "buddy:" such as a saved conversation) are never handed to the system:
+            // it has no app for them and Windows would ask to find one in the Store. Where nothing handles them (a view
+            // without a handler) they do nothing.
             if (parameter is string target && owner.LinkHandler?.Invoke(target) != true
                 && !target.StartsWith("note:", StringComparison.OrdinalIgnoreCase)
-                && !target.StartsWith("task:", StringComparison.OrdinalIgnoreCase))
+                && !target.StartsWith("task:", StringComparison.OrdinalIgnoreCase)
+                && !target.StartsWith("buddy:", StringComparison.OrdinalIgnoreCase))
             {
                 Shell.Open(target);
             }

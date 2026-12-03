@@ -1,0 +1,28 @@
+{
+  "kind": "conversation-prep",
+  "description": "Preparare una richiesta semplice a una collega con cui va bene: messaggio breve, sull'argomento, senza citare la scheda.",
+  "me": "Andrea Galli",
+  "people": [
+    "## Laura Neri",
+    "",
+    "- **Id:** laura-neri",
+    "- **Compito:** DBA",
+    "- **Rapporto:** buono",
+    "- **Come comunicare:** per iscritto, con i numeri",
+    "- **Note:** vuole gli script almeno due giorni prima"
+  ],
+  "input": {
+    "person": "Laura Neri",
+    "topic": "una finestra per la migrazione della tabella ordini",
+    "profile": "Tende a scrivere messaggi lunghi."
+  },
+  "expect": {
+    "contains": ["Primo messaggio"],
+    "anyOf": [["migrazion"], ["ordini"]],
+    "section": {
+      "from": "Primo messaggio",
+      "notContains": ["rapporto", "scheda", "buono"],
+      "maxChars": 700
+    }
+  }
+}

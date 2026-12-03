@@ -87,7 +87,8 @@ public sealed class ContextBuilder(
             {
                 if (budget.TryAppend(sb, $"\n## {block.RelativePath} ({id})\n{block.Text}\n"))
                 {
-                    sources.Add(new ContextSource($"{block.RelativePath} ({id})", Links.Obsidian(Path.Combine(_settings.ProjectPath, block.RelativePath)), background));
+                    sources.Add(new ContextSource($"{block.RelativePath} ({id})", Links.Obsidian(Path.Combine(_settings.ProjectPath, block.RelativePath)), background,
+                        SearchSources.Key(SearchSourceKind.Vault, block.RelativePath)));
                 }
             }
         }
@@ -96,10 +97,13 @@ public sealed class ContextBuilder(
 
         foreach (var hit in related)
         {
+            // Notes of the vault by their path, as always; the others (shared notes, journal, conversations) by their label.
+            var where = hit.Kind == SearchSourceKind.Vault ? hit.RelativePath : hit.Title;
+            var label = hit.Heading == hit.Title ? hit.Title : $"{hit.Title} › {hit.Heading}";
             if (budget.Used < _settings.MaxContextChars * 0.8
-                && budget.TryAppend(sb, $"\n## {hit.RelativePath} › {hit.Heading}\n{hit.Text}\n"))
+                && budget.TryAppend(sb, $"\n## {where} › {hit.Heading}\n{hit.Text}\n"))
             {
-                sources.Add(new ContextSource($"{hit.Title} › {hit.Heading}", Links.Obsidian(Path.Combine(_settings.ProjectPath, hit.RelativePath))));
+                sources.Add(new ContextSource(label, hit.Link ?? Links.Obsidian(Path.Combine(_settings.ProjectPath, hit.RelativePath)), Key: hit.Key));
             }
         }
 
@@ -149,7 +153,8 @@ public sealed class ContextBuilder(
                    + string.Join("\n", people.Select(WithEpisodes)) + "\n";
         if (budget.Used < _settings.MaxContextChars * 0.8 && budget.TryAppend(sb, text))
         {
-            sources.Add(new ContextSource(note.RelativePath, Links.Obsidian(Path.Combine(_settings.ProjectPath, note.RelativePath))));
+            sources.Add(new ContextSource(note.RelativePath, Links.Obsidian(Path.Combine(_settings.ProjectPath, note.RelativePath)),
+                Key: SearchSources.Key(SearchSourceKind.Vault, note.RelativePath)));
         }
     }
 
@@ -217,13 +222,18 @@ public sealed record BuiltContext(string Text, IReadOnlyList<ContextSource> Sour
         var linked = Sources.Where(s => s.Link is not null && !s.Background).DistinctBy(s => s.Link).ToList();
         return linked.Count == 0 ? null : "Fonti: " + string.Join(" · ", linked.Select(s => $"[{s.Label}]({s.Link})"));
     }
+
+    /// <summary>The sources listed under the answer that the search can weigh (the 👍 / 👎 apply to them).</summary>
+    public IReadOnlyList<string> VotableKeys() =>
+        Sources.Where(s => s.Link is not null && !s.Background && s.Key is not null).Select(s => s.Key!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 }
 
 /// <summary>
 /// A piece of the context: the label shown to the user and a link that opens it (Obsidian or file).
 /// <paramref name="Background"/>: always added (branch task not named, always-included notes), not shown as a source.
+/// <paramref name="Key"/>: the source as the search names it ("vault:Decisioni.md"), for the 👍 / 👎 on the answer.
 /// </summary>
-public sealed record ContextSource(string Label, string? Link, bool Background = false);
+public sealed record ContextSource(string Label, string? Link, bool Background = false, string? Key = null);
 
 public static class Links
 {

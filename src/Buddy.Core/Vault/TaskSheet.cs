@@ -86,7 +86,7 @@ public static class TaskSheet
 
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var newline = content?.Contains("\r\n", StringComparison.Ordinal) == true ? "\r\n" : "\n";
-        File.WriteAllText(path, WithSection(content, id, title, heading, text).Replace("\n", newline), new UTF8Encoding(false));
+        VaultWriter.WriteAtomic(path, WithSection(content, id, title, heading, text).Replace("\n", newline));
     }
 
     /// <summary>The request to Claude that writes (or rewrites) the section from the vault, keeping what the user wrote.</summary>

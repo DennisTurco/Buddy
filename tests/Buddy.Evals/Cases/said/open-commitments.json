@@ -1,0 +1,32 @@
+{
+  "kind": "said-query",
+  "description": "«Cosa mi deve ancora Laura?»: risponde con l'impegno aperto, non con quello già fatto.",
+  "me": "Andrea Galli",
+  "people": [
+    "## Laura Neri",
+    "",
+    "- **Compito:** DBA",
+    "",
+    "## Paolo Ferri",
+    "",
+    "- **Compito:** product owner"
+  ],
+  "input": {
+    "question": "cosa mi deve ancora Laura?",
+    "registry": [
+      "# Registro",
+      "",
+      "## Voci",
+      "",
+      "- [ ] 2026-11-18 · Laura Neri · impegno · aggiungere gli indici alla tabella ordini [entro:: 2026-11-25] [tema:: migrazione]",
+      "- [x] 2026-11-12 · Laura Neri · impegno · mandare lo schema del database [fatto:: 2026-11-14]",
+      "- 2026-11-15 · Paolo Ferri · decisione · il rilascio 4.2 va al 3 dicembre",
+      "- 2026-11-10 · Laura Neri · detto · le migrazioni si fanno il martedì mattina"
+    ]
+  },
+  "expect": {
+    "contains": ["indici"],
+    "anyOf": [["25"]],
+    "maxChars": 2500
+  }
+}

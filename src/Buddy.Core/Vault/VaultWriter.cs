@@ -201,11 +201,16 @@ public static class VaultWriter
         return (Normalize(text), text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n");
     }
 
-    private static void Write(string path, string content, string newline)
+    private static void Write(string path, string content, string newline) => WriteAtomic(path, content.Replace("\n", newline));
+
+    /// <summary>
+    /// Writes a note through a temporary file next to it, then moves it in place: Obsidian (or a sync like Dropbox)
+    /// never sees a half-written note. UTF-8 without BOM; <paramref name="text"/> is written as is (its line endings kept).
+    /// </summary>
+    public static void WriteAtomic(string path, string text)
     {
-        // Through a temporary file: Obsidian (or Dropbox) never sees a half-written note.
         var temp = path + ".buddy-tmp";
-        File.WriteAllText(temp, content.Replace("\n", newline), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        File.WriteAllText(temp, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         File.Move(temp, path, overwrite: true);
     }
 
