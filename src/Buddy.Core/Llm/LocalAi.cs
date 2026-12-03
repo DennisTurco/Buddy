@@ -18,7 +18,21 @@ public enum RouteKind
 
 /// <param name="Action">For <see cref="RouteKind.Action"/>: appunto, stato, cerca, oggi or modifiche.</param>
 /// <param name="Text">What the action needs: the appunto's text, the task id, the words to search.</param>
-public sealed record RouteDecision(RouteKind Kind, string? Action = null, string Text = "");
+public sealed record RouteDecision(RouteKind Kind, string? Action = null, string Text = "")
+{
+    /// <summary>What decided it: a fixed rule, the examples (also the user's corrections) or the local model.</summary>
+    public RouteSource Source { get; init; } = RouteSource.Model;
+
+    /// <summary>Why, in a few words, for the badge's tooltip; empty when the model gave no reason.</summary>
+    public string Reason { get; init; } = "";
+}
+
+public enum RouteSource
+{
+    Rule,
+    Examples,
+    Model,
+}
 
 /// <summary>A card's fields as the local model filled them from pasted text; empty when not found.</summary>
 public sealed record CardDraft(
@@ -40,20 +54,36 @@ public sealed class LocalAi
 
     public static readonly string[] SortColumns = ["To-Do", "Da valutare", "In attesa", "Rifiutare"];
 
-    private readonly Func<IReadOnlyList<LlmMessage>, bool, CancellationToken, Task<string>> _complete;
+    /// <summary>The model: messages, the output's shape (null = free text, "" = any JSON, else a JSON Schema), cancellation.</summary>
+    private readonly Func<IReadOnlyList<LlmMessage>, string?, CancellationToken, Task<string>> _complete;
     private readonly IOptions<BuddySettings> _options;
 
     public LocalAi(OllamaClient ollama, IOptions<BuddySettings> options)
-        : this((messages, json, ct) => ollama.CompleteAsync(messages, json, Model(options.Value), ct), options)
+        : this((messages, format, ct) => ollama.CompleteAsync(messages, format is not null, Model(options.Value), ct,
+            string.IsNullOrEmpty(format) ? null : format), options, real: true)
     {
     }
 
-    /// <summary>With a stand-in for the model (tests).</summary>
+    /// <summary>With a stand-in for the model (tests): it only learns whether JSON is asked.</summary>
     internal LocalAi(Func<IReadOnlyList<LlmMessage>, bool, CancellationToken, Task<string>> complete, IOptions<BuddySettings> options)
+        : this((messages, format, ct) => complete(messages, format is not null, ct), options, real: false)
+    {
+    }
+
+    /// <param name="real">Only tells this constructor apart from the test one (both take a lambda).</param>
+    private LocalAi(Func<IReadOnlyList<LlmMessage>, string?, CancellationToken, Task<string>> complete, IOptions<BuddySettings> options, bool real)
     {
         _complete = complete;
         _options = options;
+        IsReal = real;
     }
+
+    /// <summary>False with a stand-in model (tests).</summary>
+    internal bool IsReal { get; }
+
+    /// <summary>Input characters a job may send, leaving room for the system prompt and the answer.</summary>
+    private int InputChars(string system, int answerTokens = 1024) =>
+        Math.Max(2000, TokenBudget.Chars(_options.Value.Ollama.ContextTokens, answerTokens) - system.Length - 200);
 
     public LocalAiSettings Settings => _options.Value.LocalAi;
 
@@ -64,7 +94,14 @@ public sealed class LocalAi
 
     private static string RouterPrompt => Prompts.PromptLibrary.Render("Local/router");
 
-    /// <summary>Where a message goes; null when the router is off or the model's answer is unusable.</summary>
+    /// <summary>The examples the router compares a message with, and the user's corrections; null: only rules and model.</summary>
+    public RouteMemory? Routes { get; set; }
+
+    /// <summary>
+    /// Where a message goes; null when the router is off or the model's answer is unusable. Plain cases are decided by
+    /// <see cref="RouteShortcuts"/> at once, close matches of the examples by <see cref="Routes"/> in milliseconds;
+    /// only the rest waits for the local model, which also sees the user's latest corrections.
+    /// </summary>
     public async Task<RouteDecision?> RouteAsync(string message, CancellationToken cancellationToken = default)
     {
         if (!Settings.Router || string.IsNullOrWhiteSpace(message))
@@ -72,7 +109,20 @@ public sealed class LocalAi
             return null;
         }
 
-        using var json = await AskJsonAsync(RouterPrompt, message, cancellationToken);
+        if (RouteShortcuts.Match(message, _options.Value.TaskIdPattern) is { } shortcut)
+        {
+            return shortcut;
+        }
+
+        if (Routes is not null && await Routes.ClassifyAsync(message, cancellationToken) is { } known)
+        {
+            return known;
+        }
+
+        var prompt = Routes?.Corrections(6) is { Length: > 0 } learned
+            ? $"{RouterPrompt}\n\nCorrezioni dell'utente (seguile per messaggi simili):\n{learned}"
+            : RouterPrompt;
+        using var json = await AskJsonAsync(prompt, message, cancellationToken, Schemas.Router);
         if (json is null)
         {
             return null;
@@ -102,7 +152,8 @@ public sealed class LocalAi
             return null;
         }
 
-        using var json = await AskJsonAsync(CardPrompt, text, cancellationToken);
+        var input = text.Length > InputChars(CardPrompt) ? text[..InputChars(CardPrompt)] : text;
+        using var json = await AskJsonAsync(CardPrompt, input, cancellationToken, Schemas.Card);
         if (json is null)
         {
             return null;
@@ -146,8 +197,10 @@ public sealed class LocalAi
             return null;
         }
 
-        var list = string.Join('\n', appunti.Select((a, i) => $"{i + 1}. {(a.Length > 300 ? a[..300] + "…" : a)}"));
-        using var json = await AskJsonAsync(SortPrompt, list, cancellationToken);
+        // Each appunto shortened so that all of them fit the context window (the numbers must stay right).
+        var each = Math.Clamp(InputChars(SortPrompt, answerTokens: 40 * appunti.Count + 200) / appunti.Count - 8, 60, 300);
+        var list = string.Join('\n', appunti.Select((a, i) => $"{i + 1}. {(a.Length > each ? a[..each] + "…" : a)}"));
+        using var json = await AskJsonAsync(SortPrompt, list, cancellationToken, Schemas.Sort);
         if (json is null || !json.RootElement.TryGetProperty("proposte", out var items) || items.ValueKind != JsonValueKind.Array)
         {
             return null;
@@ -173,7 +226,7 @@ public sealed class LocalAi
     /// </summary>
     public async Task<string?> DraftAsync(string prompt, CancellationToken cancellationToken = default)
     {
-        if (!Settings.LocalDrafts || prompt.Length > Settings.LocalDraftMaxChars)
+        if (!Settings.LocalDrafts || prompt.Length > Math.Min(Settings.LocalDraftMaxChars, InputChars("", 600)))
         {
             return null;
         }
@@ -192,7 +245,7 @@ public sealed class LocalAi
         timeout.CancelAfter(Timeout);
         try
         {
-            return await _complete(messages, false, timeout.Token) is { } answer && answer.Trim().Length > 0 ? StripFence(answer.Trim()) : null;
+            return await _complete(messages, null, timeout.Token) is { } answer && answer.Trim().Length > 0 ? StripFence(answer.Trim()) : null;
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or JsonException
                                    || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
@@ -203,7 +256,14 @@ public sealed class LocalAi
 
     private static string CondensePrompt => Prompts.PromptLibrary.Render("Local/condense");
 
-    /// <summary>A long attachment condensed for Claude; null when off, short enough, or unusable.</summary>
+    /// <summary>Most pieces a long attachment is condensed in; beyond them the middle is left out (said in the text).</summary>
+    internal const int MaxCondensePieces = 5;
+
+    /// <summary>
+    /// A long attachment condensed for Claude; null when off, short enough, or unusable. Longer than the context window
+    /// it is condensed in pieces cut at line ends (Ollama would otherwise drop the start without saying), and past
+    /// <see cref="MaxCondensePieces"/> pieces the first and last ones are kept: errors are usually at the end.
+    /// </summary>
     public async Task<string?> CondenseAsync(string text, CancellationToken cancellationToken = default)
     {
         if (!Settings.CondenseAttachments || text.Length <= Settings.CondenseAboveChars)
@@ -211,8 +271,51 @@ public sealed class LocalAi
             return null;
         }
 
-        var condensed = await AskTextAsync(CondensePrompt, text.Length > 60_000 ? text[..60_000] : text, cancellationToken);
-        return condensed is { Length: > 40 } && condensed.Length < text.Length / 2 ? condensed.Trim() : null;
+        var pieces = Pieces(text, InputChars(CondensePrompt, answerTokens: 1500));
+        var skipped = 0;
+        if (pieces.Count > MaxCondensePieces)
+        {
+            skipped = pieces.Count - MaxCondensePieces;
+            pieces = [pieces[0], .. pieces[^(MaxCondensePieces - 1)..]];
+        }
+
+        var parts = new List<string>();
+        for (var i = 0; i < pieces.Count; i++)
+        {
+            if (await AskTextAsync(CondensePrompt, pieces[i], cancellationToken) is not { } part)
+            {
+                return null;
+            }
+
+            parts.Add(part.Trim());
+            if (i == 0 && skipped > 0)
+            {
+                parts.Add($"[… {skipped} parti centrali non riassunte …]");
+            }
+        }
+
+        var condensed = string.Join("\n\n", parts);
+        return condensed.Length > 40 && condensed.Length < text.Length / 2 ? condensed : null;
+    }
+
+    /// <summary>The text cut in pieces of at most <paramref name="size"/> characters, at line ends when there are any.</summary>
+    internal static List<string> Pieces(string text, int size)
+    {
+        var pieces = new List<string>();
+        var start = 0;
+        while (start < text.Length)
+        {
+            var end = Math.Min(text.Length, start + size);
+            if (end < text.Length && text.LastIndexOf('\n', end - 1, end - start) is var cut && cut > start + size / 2)
+            {
+                end = cut + 1;
+            }
+
+            pieces.Add(text[start..end]);
+            start = end;
+        }
+
+        return pieces;
     }
 
     private static string DictationPrompt => Prompts.PromptLibrary.Render("Local/dictation");
@@ -225,6 +328,11 @@ public sealed class LocalAi
             return null;
         }
 
+        if (text.Length > InputChars(DictationPrompt, answerTokens: TokenBudget.Tokens(text) + 100))
+        {
+            return null; // too long to be given back whole
+        }
+
         var cleaned = (await AskTextAsync(DictationPrompt, text, cancellationToken))?.Trim().Trim('"', '«', '»');
 
         // A rewrite, an answer or a summary is not a clean-up: the original is kept.
@@ -233,13 +341,13 @@ public sealed class LocalAi
 
     /// <summary>A JSON object asked with a one-off request (the episode's fields after a reflection); null when unusable.</summary>
     public Task<JsonDocument?> JsonAsync(string system, string user, CancellationToken cancellationToken = default) =>
-        AskJsonAsync(system, user, cancellationToken);
+        AskJsonAsync(system, user.Length > InputChars(system) ? user[^InputChars(system)..] : user, cancellationToken);
 
     // ---- Calls ------------------------------------------------------------------------------------------------
 
-    private async Task<JsonDocument?> AskJsonAsync(string system, string user, CancellationToken cancellationToken)
+    private async Task<JsonDocument?> AskJsonAsync(string system, string user, CancellationToken cancellationToken, string? schema = null)
     {
-        if (await AskAsync(system, user, json: true, cancellationToken) is not { } answer)
+        if (await AskAsync(system, user, schema ?? "", cancellationToken) is not { } answer)
         {
             return null;
         }
@@ -270,20 +378,20 @@ public sealed class LocalAi
     }
 
     private async Task<string?> AskTextAsync(string system, string user, CancellationToken cancellationToken) =>
-        await AskAsync(system, user, json: false, cancellationToken) is { } answer && answer.Trim().Length > 0
+        await AskAsync(system, user, format: null, cancellationToken) is { } answer && answer.Trim().Length > 0
             ? StripFence(answer.Trim())
             : null;
 
     /// <summary>Longest wait for one job (a cold model takes ~10 s to load): after that the caller goes on without it.</summary>
     internal TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(90);
 
-    private async Task<string?> AskAsync(string system, string user, bool json, CancellationToken cancellationToken)
+    private async Task<string?> AskAsync(string system, string user, string? format, CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(Timeout);
         try
         {
-            return await _complete([LlmMessage.System(system), LlmMessage.User(user)], json, timeout.Token);
+            return await _complete([LlmMessage.System(system), LlmMessage.User(user)], format, timeout.Token);
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or JsonException
                                    || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
@@ -310,4 +418,37 @@ public sealed class LocalAi
 
     private static string Str(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()!.Trim() : "";
+
+    /// <summary>
+    /// JSON Schemas of the answers (Ollama's structured outputs): the model can only write an object of that shape,
+    /// so a small model no longer wraps it in sentences or drops a field. The parsing above still checks each value.
+    /// </summary>
+    internal static class Schemas
+    {
+        public const string Router = """
+            {"type":"object","properties":{
+              "tipo":{"type":"string","enum":["azione","locale","claude"]},
+              "azione":{"type":"string","enum":["appunto","stato","cerca","oggi","modifiche",""]},
+              "testo":{"type":"string"}},
+             "required":["tipo","azione","testo"]}
+            """;
+
+        public const string Card = """
+            {"type":"object","properties":{
+              "titolo":{"type":"string"},"fatto_quando":{"type":"string"},"contesto":{"type":"string"},
+              "dove":{"type":"string"},"dettagli":{"type":"string"},
+              "tag":{"type":"array","items":{"type":"string"}},
+              "priorita":{"type":"string","enum":["P1","P2","P3",""]},"stima":{"type":"string"}},
+             "required":["titolo","fatto_quando","contesto","dove","dettagli","tag","priorita","stima"]}
+            """;
+
+        public const string Sort = """
+            {"type":"object","properties":{
+              "proposte":{"type":"array","items":{"type":"object","properties":{
+                "n":{"type":"integer"},
+                "colonna":{"type":"string","enum":["To-Do","Da valutare","In attesa","Rifiutare"]},
+                "perche":{"type":"string"}},"required":["n","colonna","perche"]}}},
+             "required":["proposte"]}
+            """;
+    }
 }

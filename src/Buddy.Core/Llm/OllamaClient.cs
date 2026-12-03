@@ -19,7 +19,9 @@ public sealed class OllamaClient(HttpClient http, IOptions<BuddySettings> option
     {
         try
         {
-            var request = new ChatRequest(_settings.Model, [], Stream: false, KeepAlive: _settings.KeepAlive);
+            // Same context window as the real requests: a different num_ctx would make Ollama load the model again.
+            var request = new ChatRequest(_settings.Model, [], Stream: false, KeepAlive: _settings.KeepAlive,
+                Options: new GenerationOptions(NumCtx: _settings.ContextTokens));
             using var response = await http.PostAsync(
                 new Uri(new Uri(_settings.BaseUrl), "/api/chat"),
                 JsonContent.Create(request, OllamaJson.Default.ChatRequest),
@@ -48,18 +50,22 @@ public sealed class OllamaClient(HttpClient http, IOptions<BuddySettings> option
 
     /// <summary>
     /// One whole answer, not streamed: for the short jobs of <see cref="LocalAi"/>. With <paramref name="json"/> Ollama
-    /// constrains the output to valid JSON. Low temperature: these are extraction jobs, not conversation.
+    /// constrains the output to valid JSON; with <paramref name="schema"/> (a JSON Schema) to an object of that shape.
+    /// Low temperature: these are extraction jobs, not conversation.
     /// </summary>
     public async Task<string> CompleteAsync(IReadOnlyList<LlmMessage> messages, bool json = false, string? model = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, string? schema = null)
     {
+        JsonElement? format = schema is not null ? JsonDocument.Parse(schema).RootElement.Clone()
+            : json ? JsonDocument.Parse("\"json\"").RootElement.Clone()
+            : null;
         var request = new ChatRequest(
             string.IsNullOrWhiteSpace(model) ? _settings.Model : model,
             messages.Select(m => new WireMessage(m.Role, m.Content)).ToList(),
             Stream: false,
             KeepAlive: _settings.KeepAlive,
-            Format: json ? "json" : null,
-            Options: new GenerationOptions(Temperature: 0.2));
+            Format: format,
+            Options: new GenerationOptions(Temperature: 0.2, NumCtx: _settings.ContextTokens));
         using var response = await http.PostAsync(new Uri(new Uri(_settings.BaseUrl), "/api/chat"),
             JsonContent.Create(request, OllamaJson.Default.ChatRequest), cancellationToken);
         response.EnsureSuccessStatusCode();
@@ -90,7 +96,8 @@ public sealed class OllamaClient(HttpClient http, IOptions<BuddySettings> option
             _settings.Model,
             messages.Select(m => new WireMessage(m.Role, m.Content)).ToList(),
             Stream: true,
-            KeepAlive: _settings.KeepAlive);
+            KeepAlive: _settings.KeepAlive,
+            Options: new GenerationOptions(NumCtx: _settings.ContextTokens));
 
         using var message = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(_settings.BaseUrl), "/api/chat"))
         {
@@ -133,10 +140,29 @@ internal sealed record ChatRequest(
     [property: JsonPropertyName("messages")] List<WireMessage> Messages,
     [property: JsonPropertyName("stream")] bool Stream,
     [property: JsonPropertyName("keep_alive")] string KeepAlive,
-    [property: JsonPropertyName("format"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Format = null,
+    [property: JsonPropertyName("format"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Format = null,
     [property: JsonPropertyName("options"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GenerationOptions? Options = null);
 
-internal sealed record GenerationOptions([property: JsonPropertyName("temperature")] double Temperature);
+internal sealed record GenerationOptions(
+    [property: JsonPropertyName("temperature"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? Temperature = null,
+    [property: JsonPropertyName("num_ctx"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? NumCtx = null);
+
+/// <summary>
+/// Rough sizes for the local model's context window: Ollama silently drops the start of a prompt longer than
+/// <c>num_ctx</c>, so the callers cut it themselves, where it does least harm.
+/// </summary>
+public static class TokenBudget
+{
+    /// <summary>Characters per token, on the low side for Italian prose and code (≈3.5–4): estimates stay safe.</summary>
+    public const double CharsPerToken = 3.0;
+
+    public static int Tokens(string text) => (int)Math.Ceiling(text.Length / CharsPerToken);
+
+    public static int Tokens(IEnumerable<LlmMessage> messages) => messages.Sum(m => Tokens(m.Content) + 4);
+
+    /// <summary>Characters of input that fit in <paramref name="contextTokens"/>, leaving <paramref name="answerTokens"/> for the answer.</summary>
+    public static int Chars(int contextTokens, int answerTokens) => (int)(Math.Max(256, contextTokens - answerTokens) * CharsPerToken);
+}
 
 internal sealed record EmbedRequest(
     [property: JsonPropertyName("model")] string Model,

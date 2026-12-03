@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:app="clr-namespace:Buddy.App"
+        xmlns:chat="clr-namespace:Buddy.App.Chat"
         xmlns:core="clr-namespace:Buddy.Core;assembly=Buddy.Core"
         x:Class="Buddy.App.Settings.SettingsWindow"
         Classes="form"
@@ -15,11 +16,24 @@
         </Style>
     </Window.Styles>
     <DockPanel>
-        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="12">
-            <TextBlock Text="Le modifiche si applicano riavviando Buddy." Classes="hint" VerticalAlignment="Center" Margin="0,0,12,0" />
-            <Button Content="Annulla" IsCancel="True" Click="OnCancelClick" />
-            <Button Content="Salva e riavvia" IsDefault="True" Click="OnSaveClick" FontWeight="SemiBold" />
-        </StackPanel>
+        <DockPanel DockPanel.Dock="Bottom" Margin="12">
+            <!-- A backup of the buddy's data (settings, conversations, memory, journal) in one zip, saved where you choose. -->
+            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="BackupButton" Click="OnBackupClick" Margin="0,4,8,4"
+                        ToolTip.Tip="Salva in un file .zip impostazioni, conversazioni, memoria, stato del mentore e diario. Non contiene i token né i modelli Whisper; i vault dei progetti restano nelle loro cartelle Obsidian.">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <chat:LineIcon Data="{StaticResource IconDownload}" Size="14" />
+                        <TextBlock Text="Esporta backup…" />
+                    </StackPanel>
+                </Button>
+                <TextBlock x:Name="BackupResult" Classes="hint" VerticalAlignment="Center" Margin="0" MaxWidth="260" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <TextBlock Text="Le modifiche si applicano riavviando Buddy." Classes="hint" VerticalAlignment="Center" Margin="0,0,12,0" />
+                <Button Content="Annulla" IsCancel="True" Click="OnCancelClick" />
+                <Button Content="Salva e riavvia" IsDefault="True" Click="OnSaveClick" FontWeight="SemiBold" />
+            </StackPanel>
+        </DockPanel>
 
         <!-- The sections as a side list, like the board's: twelve tabs on top wrapped on two rows. -->
         <TabControl Classes="side" TabStripPlacement="Left" Margin="12,12,12,0">
@@ -76,14 +90,14 @@
                                 <TextBlock Text="{Binding Appearance.FontSize}" Margin="10,0" VerticalAlignment="Center" />
                             </StackPanel>
                             <TextBlock Grid.Row="3" Text="Logo" Classes="label" />
-                            <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Spacing="16" Margin="0,4">
+                            <WrapPanel Grid.Row="3" Grid.Column="1" ItemSpacing="16" Margin="0,4">
                                 <RadioButton x:Name="LogoGreyhound" GroupName="Logo" Content="Levriero (disegnato)" IsCheckedChanged="OnLogoChanged"
                                              ToolTip.Tip="Il muso di un levriero, disegnato come un'illustrazione" />
                                 <RadioButton x:Name="LogoModern" GroupName="Logo" Content="Moderno (fumetto)" IsCheckedChanged="OnLogoChanged"
                                              ToolTip.Tip="L'icona di finestre, area di notifica e bacheca: sobria, adatta al lavoro" />
                                 <RadioButton x:Name="LogoPixel" GroupName="Logo" Content="Pixel art (il personaggio)" IsCheckedChanged="OnLogoChanged"
                                              ToolTip.Tip="Il viso del personaggio pixel-art, come nelle prime versioni" />
-                            </StackPanel>
+                            </WrapPanel>
                         </Grid>
 
                         <DockPanel Margin="0,14,0,4">
@@ -97,6 +111,13 @@
                         </DockPanel>
                         <TextBlock Text="Scegli un tema, poi ritocca i colori se vuoi: con «Salva come tema» li ritrovi qui." Classes="hint" />
                         <WrapPanel x:Name="ThemePresets" Margin="0,0,0,10" />
+                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,10">
+                            <CheckBox x:Name="FollowSystemBox" Content="Segui il tema del sistema: quando è scuro usa" VerticalAlignment="Center"
+                                      IsChecked="{Binding Appearance.FollowSystemTheme}"
+                                      ToolTip.Tip="Con il desktop in modalità scura le finestre usano il tema scelto qui accanto, e tornano al tema qui sopra quando torna chiaro. Cambia subito, senza riavviare." />
+                            <ComboBox x:Name="DarkThemeCombo" MinWidth="140" VerticalAlignment="Center" SelectedItem="{Binding Appearance.DarkThemeName}"
+                                      IsEnabled="{Binding #FollowSystemBox.IsChecked}" />
+                        </StackPanel>
                         <TextBlock Text="Colori della nuvoletta" FontWeight="SemiBold" Margin="0,4,0,2" />
                         <TextBlock Text="Colori in formato #RRGGBB." Classes="hint" />
                         <Grid x:Name="ThemeColors">
@@ -324,7 +345,7 @@
             <TabItem Header="Comportamenti">
                 <ScrollViewer Classes="page">
                     <StackPanel>
-                        <Border Classes="panel" Padding="12,10" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource UserBubble}" Margin="0,0,0,14">
+                        <Border Classes="panel" Padding="14,12" CornerRadius="12" BorderThickness="1" BorderBrush="{DynamicResource Hairline}" Margin="0,0,0,14">
                             <StackPanel>
                                 <CheckBox x:Name="GuidedModeCheck" IsChecked="{Binding GuidedMode}" FontWeight="SemiBold" Content="🎓 Modalità guida per questo progetto" />
                                 <TextBlock x:Name="GuidedModeProject" Classes="hint" Margin="28,0,0,0" />
@@ -369,7 +390,7 @@
                                 <CheckBox IsChecked="{Binding LocalAi.Router}" VerticalAlignment="Top" />
                                 <TextBlock Grid.Column="1" Text="Smista i messaggi" FontWeight="SemiBold" TextWrapping="Wrap" />
                                 <TextBlock Grid.Column="2" TextWrapping="Wrap"
-                                           Text="Legge ogni messaggio: «segnami che…» diventa un appunto (con conferma), «a che punto è X», «cerca…», «cosa c'è oggi» li fa lui; per il codice ti propone Claude con un pulsante." />
+                                           Text="Legge ogni messaggio: «segnami che…» diventa un appunto (con conferma), «a che punto è X», «cerca…», «cosa c'è oggi» li fa lui; per il codice ti propone Claude con un pulsante. Le richieste chiare le decide subito con regole fisse, quelle simili a esempi noti (anche alle tue correzioni) in un attimo; solo i casi dubbi aspettano il modello." />
                             </Grid>
                             <Grid ColumnDefinitions="56,210,*">
                                 <CheckBox IsChecked="{Binding LocalAi.RouterInClaudeMode}" VerticalAlignment="Top" />
@@ -430,16 +451,24 @@
                         </StackPanel>
 
                         <TextBlock Text="Modelli" FontWeight="SemiBold" Margin="0,18,0,2" />
-                        <Grid ColumnDefinitions="210,*" RowDefinitions="Auto,Auto,Auto">
+                        <Grid ColumnDefinitions="210,*" RowDefinitions="Auto,Auto,Auto,Auto">
                             <TextBlock Text="Per questi lavori" VerticalAlignment="Center" />
                             <TextBox Grid.Column="1" Text="{Binding LocalAi.Model}" PlaceholderText="Vuoto = il modello locale della chat" Margin="0,2" />
                             <TextBlock Grid.Row="1" Text="Embedding (ricerca)" VerticalAlignment="Center" />
                             <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding LocalAi.EmbeddingModel}" Margin="0,2" />
-                            <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Classes="hint" TextWrapping="Wrap" Margin="0,4,0,0"
+                            <TextBlock Grid.Row="2" Text="Finestra di contesto (token)" VerticalAlignment="Center" />
+                            <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="0,2">
+                                <NumericUpDown Value="{Binding Ollama.ContextTokens}" Minimum="2048" Maximum="131072" Increment="2048" FormatString="0" Width="140"
+                                               ToolTip.Tip="Il num_ctx di Ollama, uguale per tutte le richieste (così il modello non viene ricaricato). Testi più lunghi li taglia il Buddy, non Ollama." />
+                                <TextBlock Text="più = più memoria e primo token più lento" VerticalAlignment="Center" Classes="hint" />
+                            </StackPanel>
+                            <TextBlock Grid.Row="3" Grid.ColumnSpan="2" Classes="hint" TextWrapping="Wrap" Margin="0,4,0,0"
                                        Text="Un modello da 7B (es. qwen2.5:7b) sbaglia meno di uno da 3B nello smistamento e nel form. Per la ricerca: ollama pull nomic-embed-text." />
                         </Grid>
                         <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
                             <Button Content="Controlla i modelli" Click="OnCheckLocalModelsClick" />
+                            <Button Content="Dimentica le correzioni dello smistamento" Click="OnForgetRoutesClick"
+                                    ToolTip.Tip="Cancella i messaggi che hai corretto («Non era questo», «Prova tu», «No, mandalo a Claude»): lo smistamento torna quello di partenza." />
                             <TextBlock x:Name="LocalModelsResult" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="560" />
                         </StackPanel>
                     </StackPanel>

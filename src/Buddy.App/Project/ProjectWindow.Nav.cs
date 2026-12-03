@@ -15,7 +15,7 @@ public partial class ProjectWindow
         ("test", "Test", ["manualtests", "webtests"]),
         ("team", "Persone e accordi", ["people", "commitments", "registry", "calls", "decisions", "episodes", "aichanges"]),
         ("knowledge", "Conoscenza", ["notes", "graph", "glossary"]),
-        ("trend", "Andamento", ["profile", "week", "costs", "prs"]),
+        ("trend", "Andamento", ["profile", "week", "flow", "costs", "prs"]),
         (PagesGroup, "Le tue pagine", []),
     ];
 
@@ -52,7 +52,8 @@ public partial class ProjectWindow
 
             // Folded, unless the page on screen was opened from elsewhere (Ctrl+K, Ctrl+1…9, a link) while it was.
             var open = !SettingsStore.NavGroupClosed(key) || key == _forcedOpenGroup;
-            items.Add(new NavItem(HeaderPrefix + key, title, open ? "" : FoldedBadge(pages), IsHeader: true, IsOpen: open));
+            // Group headings in small capitals (styled as overline): they name a group, they are not a page.
+            items.Add(new NavItem(HeaderPrefix + key, title.ToUpper(System.Globalization.CultureInfo.GetCultureInfo("it-IT")), open ? "" : FoldedBadge(pages), IsHeader: true, IsOpen: open));
             if (open)
             {
                 items.AddRange(pages);

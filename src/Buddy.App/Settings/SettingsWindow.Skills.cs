@@ -78,7 +78,7 @@ public partial class SettingsWindow
             Padding = new Thickness(10, 8),
             CornerRadius = new CornerRadius(8),
             BorderThickness = new Thickness(1),
-            BorderBrush = this.FindResource("Frame") as IBrush,
+            BorderBrush = this.FindResource("Hairline") as IBrush,
         };
     }
 

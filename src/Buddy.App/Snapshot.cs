@@ -44,6 +44,8 @@ internal static class Snapshot
         {
             Question = "a che punto è NUSR-2367?",
             CanEscalate = true,
+            RouteBadge = "⚡ /stato",
+            RouteTip = "Deciso da una regola fissa (subito): chiede lo stato di NUSR-2367.",
         });
         conversation.Entries.Add(new ChatEntry(Speaker.System, "Ora parli con Claude."));
         var screenshot = Attachment.FromImage(pet.Sprites.IconPng(128), "immagine dagli appunti");
@@ -196,10 +198,10 @@ internal static class Snapshot
             services.GetRequiredService<Buddy.Core.Claude.ClaudeUsage>(),
             Logo.Mascot(services.GetRequiredService<IOptions<BuddySettings>>().Value.Appearance, services.GetRequiredService<PetWindow>().Sprites));
         project.Show();
-        foreach (var view in new[] { "overview", "board", "archive", "manualtests", "webtests", "notes", "graph", "week", "costs", "decisions", "glossary", "people", "episodes", "profile", "calls", "registry", "commitments", "prs" })
+        foreach (var view in new[] { "overview", "board", "archive", "manualtests", "webtests", "notes", "graph", "week", "flow", "costs", "decisions", "glossary", "people", "episodes", "profile", "calls", "registry", "commitments", "prs" })
         {
             project.ShowView(view);
-            if (view is "week" or "prs")
+            if (view is "week" or "prs" or "flow")
             {
                 await Task.Delay(TimeSpan.FromSeconds(4)); // git and gh answer in the background
                 await FlushAsync();

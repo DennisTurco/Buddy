@@ -45,7 +45,21 @@ public partial class App : Application
         {
             _desktop = desktop;
             desktop.Exit += (_, _) => CleanUp();
-            Dispatcher.UIThread.Post(async () => await StartAsync(desktop.Args ?? []));
+            Dispatcher.UIThread.Post(async () =>
+            {
+                try
+                {
+                    await StartAsync(desktop.Args ?? []);
+                }
+                catch (Exception ex)
+                {
+                    // A start that fails half way must not leave a process without windows: it would keep the
+                    // single-instance lock, and every new launch would hand itself to it and close at once.
+                    _log?.LogCritical(ex, "Avvio non riuscito, il buddy si chiude");
+                    Console.Error.WriteLine($"Buddy non è riuscito ad avviarsi: {ex.Message}\nDettagli nel log in {Path.Combine(SettingsStore.Folder, "logs")}");
+                    desktop.Shutdown(1);
+                }
+            });
         }
 
         base.OnFrameworkInitializationCompleted();
@@ -130,6 +144,7 @@ public partial class App : Application
         var bubble = _host.Services.GetRequiredService<BubbleWindow>();
         var settings = _host.Services.GetRequiredService<IOptions<BuddySettings>>().Value;
         Appearance.Current = settings.Appearance; // the form windows (settings, dialogs…) follow the chat's colours
+        Appearance.FollowSystem(this, settings.Appearance); // light or dark with the desktop, when chosen
 
         // Every window carries buddy.ico (the logo, App.axaml); with the pixel-art choice they carry the character's face.
         if (Logo.UsesPixelArt(settings.Appearance))
@@ -207,6 +222,7 @@ public partial class App : Application
         pet.NewConversationRequested += async (_, _) => await conversation.SendAsync("/nuova");
         pet.SettingsRequested += async (_, _) => await OpenSettingsAsync();
         pet.ProjectBoardRequested += (_, _) => OpenProject();
+        bubble.ProjectBoardRequested += (_, _) => OpenProject();
         pet.PresetRequested += async name => await SwitchPresetAsync(name);
 
         void OpenChat()
@@ -342,6 +358,12 @@ public partial class App : Application
         semantic.ConversationsFolder = Path.Combine(SettingsStore.Folder, "conversations");
         semantic.Feedback = new Buddy.Core.Context.SourceFeedback(Path.Combine(SettingsStore.Folder, "feedback.jsonl"));
         _ = Task.Run(() => semantic.WarmUpAsync());
+
+        // The router's examples and the user's corrections of its routes (on this PC), compared by meaning.
+        _host.Services.GetRequiredService<Buddy.Core.Llm.LocalAi>().Routes = new Buddy.Core.Llm.RouteMemory(
+            _host.Services.GetRequiredService<Buddy.Core.Llm.OllamaClient>(),
+            _host.Services.GetRequiredService<IOptions<BuddySettings>>(),
+            Path.Combine(SettingsStore.Folder, "routes.jsonl"));
         _host.Services.GetRequiredService<Buddy.Core.Mentor.MentorService>().Start();
     }
 

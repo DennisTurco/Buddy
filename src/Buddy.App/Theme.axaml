@@ -24,11 +24,11 @@
         <SolidColorBrush x:Key="PermissionBorder" Color="#E8B931" />
         <!-- Markdown: code background and links (replaced per window from the Appearance colours). -->
         <SolidColorBrush x:Key="CodeBack" Color="#EDEAF3" />
-        <SolidColorBrush x:Key="InlineCodeBack" Color="#241F36" Opacity="0.16" />
-        <SolidColorBrush x:Key="InlineCodeBackSoft" Color="#241F36" Opacity="0.08" />
+        <SolidColorBrush x:Key="InlineCodeBack" Color="#29241F36" />
+        <SolidColorBrush x:Key="InlineCodeBackSoft" Color="#14241F36" />
         <SolidColorBrush x:Key="LinkInk" Color="#6B4FC4" />
         <!-- Thin lines between the parts of a panel, edges of quiet buttons (the ink, see-through: any theme). -->
-        <SolidColorBrush x:Key="Divider" Color="#241F36" Opacity="0.12" />
+        <SolidColorBrush x:Key="Divider" Color="#1F241F36" />
         <!-- Syntax colours of code blocks (light paper; Appearance switches to a dark set on a dark paper). -->
         <SolidColorBrush x:Key="SynKeyword" Color="#A626A4" />
         <SolidColorBrush x:Key="SynString" Color="#3E8E3C" />
@@ -52,6 +52,36 @@
         <BoxShadows x:Key="SelectionRing">0 0 0 1.5 #B99BF5</BoxShadows>
         <!-- Shadow under the chat bubbles: barely there, just enough to lift them off the paper. -->
         <BoxShadows x:Key="BubbleShadow">0 1 3 0 #1A000000</BoxShadows>
+        <!-- The neutral layer (Appearance.Tokens replaces them per window from the theme): hover and pressed, the
+             selection, hairline borders, surfaces, elevation, the focus ring and the ink on accent fills. -->
+        <SolidColorBrush x:Key="Hover" Color="#0D241F36" />
+        <SolidColorBrush x:Key="Pressed" Color="#17241F36" />
+        <SolidColorBrush x:Key="Selected" Color="#29B99BF5" />
+        <SolidColorBrush x:Key="Hairline" Color="#E1DFE2" />
+        <SolidColorBrush x:Key="Surface" Color="#FFFFFD" />
+        <SolidColorBrush x:Key="Canvas" Color="#F7F5F1" />
+        <SolidColorBrush x:Key="OnAccent" Color="#17151F" />
+        <SolidColorBrush x:Key="AccentSoft" Color="#1FB99BF5" />
+        <LinearGradientBrush x:Key="AccentGradient" StartPoint="0%,0%" EndPoint="100%,100%">
+            <GradientStop Color="#D2BEF8" Offset="0" />
+            <GradientStop Color="#B99BF5" Offset="1" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="AccentGlow" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Color="#1AB99BF5" Offset="0" />
+            <GradientStop Color="#00B99BF5" Offset="1" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="AccentLine" StartPoint="0%,0%" EndPoint="100%,0%">
+            <GradientStop Color="#00B99BF5" Offset="0" />
+            <GradientStop Color="#B99BF5" Offset="0.5" />
+            <GradientStop Color="#00B99BF5" Offset="1" />
+        </LinearGradientBrush>
+        <BoxShadows x:Key="FocusRing">0 0 0 3 #40B99BF5</BoxShadows>
+        <BoxShadows x:Key="Elevation1">0 1 2 0 #0E000000, 0 1 3 0 #0A000000</BoxShadows>
+        <BoxShadows x:Key="Elevation2">0 8 20 -6 #26000000, 0 2 4 0 #0E000000</BoxShadows>
+        <BoxShadows x:Key="Elevation3">0 18 44 -10 #40000000, 0 4 12 0 #1A000000</BoxShadows>
+        <CornerRadius x:Key="RadiusSmall">6</CornerRadius>
+        <CornerRadius x:Key="Radius">8</CornerRadius>
+        <CornerRadius x:Key="RadiusLarge">12</CornerRadius>
         <!-- Line icons on a 24×24 grid, drawn by chat:LineIcon in the colour of their button. -->
         <StreamGeometry x:Key="IconCopy">M11 9h9a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-9a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2z M5 15h-1a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2h9a2 2 0 0 1 2 2v1</StreamGeometry>
         <StreamGeometry x:Key="IconSave">M19 21h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h11l5 5v11a2 2 0 0 1 -2 2z M17 21v-8h-10v8 M7 3v5h8</StreamGeometry>
@@ -157,7 +187,7 @@
     </Style>
     <Style Selector="Window.form TextBlock.heading">
         <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="Margin" Value="0,12,0,2" />
+        <Setter Property="Margin" Value="0,16,0,4" />
     </Style>
     <Style Selector="Window.form TextBox">
         <Setter Property="Margin" Value="0,4" />
@@ -171,22 +201,56 @@
         <Setter Property="Margin" Value="0,2" />
     </Style>
     <Style Selector="Window.form TextBox, Window.form ComboBox">
-        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Hairline}" />
+    </Style>
+    <!-- Focus: the accent edge and a soft ring around it, instead of Fluent's thick underline. -->
+    <Style Selector="Window.form TextBox:focus /template/ Border#PART_BorderElement">
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="BoxShadow" Value="{DynamicResource FocusRing}" />
+    </Style>
+    <!-- Number boxes: the same frame as a text box and small, quiet arrows instead of two big grey squares. -->
+    <Style Selector="Window.form NumericUpDown">
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Hairline}" />
+    </Style>
+    <Style Selector="Window.form NumericUpDown /template/ ButtonSpinner /template/ RepeatButton">
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="Width" Value="26" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+    </Style>
+    <Style Selector="Window.form NumericUpDown /template/ ButtonSpinner /template/ RepeatButton:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Hover}" />
+        <Setter Property="Foreground" Value="{DynamicResource Ink}" />
     </Style>
     <Style Selector="Window.form Button">
-        <Setter Property="Padding" Value="12,5" />
+        <Setter Property="Padding" Value="13,6" />
         <Setter Property="Margin" Value="6,4,0,4" />
-        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Background" Value="{DynamicResource Surface}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Hairline}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Window.form Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Hover}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Hairline}" />
+    </Style>
+    <Style Selector="Window.form Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Pressed}" />
     </Style>
     <!-- The button Enter presses (Salva, OK…): filled with the chat's accent, as the board's main actions. -->
     <Style Selector="Window.form Button[IsDefault=True]">
-        <Setter Property="Background" Value="{DynamicResource ClaudeAccent}" />
-        <Setter Property="Foreground" Value="#1F1C2C" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Background" Value="{DynamicResource AccentGradient}" />
+        <Setter Property="Foreground" Value="{DynamicResource OnAccent}" />
         <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="Window.form Button[IsDefault=True]:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource ClaudeAccent}" />
-        <Setter Property="Foreground" Value="#1F1C2C" />
+        <Setter Property="Background" Value="{DynamicResource AccentGradient}" />
+        <Setter Property="Foreground" Value="{DynamicResource OnAccent}" />
         <Setter Property="Opacity" Value="0.88" />
     </Style>
     <Style Selector="Window.form ComboBox">
@@ -195,15 +259,20 @@
     <!-- Lists: rounded rows, the selected one in the same soft colour as the board's side bar. -->
     <Style Selector="Window.form ListBox">
         <Setter Property="Background" Value="{DynamicResource InputBack}" />
-        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Hairline}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="12" />
         <Setter Property="Padding" Value="4" />
+    </Style>
+    <Style Selector="Window.form ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Hover}" />
     </Style>
     <Style Selector="Window.form ListBoxItem">
         <Setter Property="CornerRadius" Value="7" />
         <Setter Property="Margin" Value="0,1" />
     </Style>
     <Style Selector="Window.form ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter, Window.form ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource UserBubble}" />
+        <Setter Property="Background" Value="{DynamicResource Selected}" />
     </Style>
     <Style Selector="Window.form TabItem">
         <Setter Property="FontSize" Value="{x:Static app:TextSize.Base}" />
@@ -221,14 +290,14 @@
         <Setter Property="Foreground" Value="{DynamicResource Muted}" />
     </Style>
     <Style Selector="Window.form TabControl.side TabItem:pointerover /template/ Border#PART_LayoutRoot">
-        <Setter Property="Background" Value="{DynamicResource InputBack}" />
+        <Setter Property="Background" Value="{DynamicResource Hover}" />
     </Style>
     <Style Selector="Window.form TabControl.side TabItem:selected">
         <Setter Property="Foreground" Value="{DynamicResource Ink}" />
         <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="Window.form TabControl.side TabItem:selected /template/ Border#PART_LayoutRoot">
-        <Setter Property="Background" Value="{DynamicResource UserBubble}" />
+        <Setter Property="Background" Value="{DynamicResource Selected}" />
     </Style>
     <Style Selector="Window.form TabControl.side TabItem /template/ Border#PART_SelectedPipe">
         <Setter Property="IsVisible" Value="False" />

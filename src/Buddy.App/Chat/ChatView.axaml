@@ -49,7 +49,7 @@
 
         <DataTemplate x:Key="UserTemplate" x:DataType="core:ChatEntry">
             <Border Classes="user" Classes.joinsprev="{Binding JoinsPrevious}" Classes.joinsnext="{Binding JoinsNext}"
-                    HorizontalAlignment="Right" MaxWidth="{DynamicResource UserMaxWidth}" Padding="10,6"
+                    HorizontalAlignment="Right" MaxWidth="{DynamicResource UserMaxWidth}" Padding="12,7"
                     Background="{DynamicResource UserBubble}" Classes.hit="{Binding IsHighlighted}"
                     ToolTip.Tip="{Binding Timestamp, StringFormat='{}{0:HH:mm}'}">
                 <StackPanel>
@@ -78,8 +78,12 @@
                     Classes.claude="{Binding Speaker, Converter={StaticResource SpeakerIs}, ConverterParameter=Claude}"
                     Classes.mentor="{Binding Speaker, Converter={StaticResource SpeakerIs}, ConverterParameter=Mentor}"
                     Classes.joinsprev="{Binding JoinsPrevious}" Classes.joinsnext="{Binding JoinsNext}"
-                    MaxWidth="{DynamicResource AssistantMaxWidth}" Padding="10,6" BorderThickness="2,0,0,0">
+                    MaxWidth="{DynamicResource AssistantMaxWidth}" Padding="12,8" BorderThickness="1">
                 <StackPanel>
+                    <!-- Where the router sent the message: a small badge, its tooltip says what decided it and why. -->
+                    <Border Classes="route" IsVisible="{Binding HasRoute}" ToolTip.Tip="{Binding RouteTip}" HorizontalAlignment="Left">
+                        <TextBlock Text="{Binding RouteBadge}" FontSize="{x:Static app:TextSize.Caption}" Foreground="{DynamicResource Muted}" />
+                    </Border>
                     <!-- Markdown also while streaming: redrawn a few times a second (IsLive), the final text at once. -->
                     <chat:MarkdownView Classes="message" Markdown="{Binding Text, Converter={StaticResource HideQuickReplies}}" IsLive="{Binding IsStreaming}"
                                        IsVisible="{Binding !IsWaiting}" Loaded="OnMessageMarkdownLoaded" />
@@ -91,6 +95,30 @@
                         <TextBlock Text="{Binding WaitingText}" Margin="6,0,0,0" VerticalAlignment="Center"
                                    FontSize="{x:Static app:TextSize.Small}" Foreground="{DynamicResource Muted}" />
                     </StackPanel>
+                    <!-- The notes the answer used, as chips: a click opens one, ✕ says it had nothing to do with it. -->
+                    <ItemsControl ItemsSource="{Binding SourceChips}" IsVisible="{Binding HasSourceChips}" Margin="0,6,0,0">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="core:SourceChip">
+                                <Border Classes="chip" Margin="0,0,4,4">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Classes="flat chiplink" Click="OnSourceChipClick" ToolTip.Tip="{Binding Link}" Cursor="Hand">
+                                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                                <chat:LineIcon Data="{StaticResource IconNote}" Size="11" />
+                                                <TextBlock Text="{Binding Label}" FontSize="{x:Static app:TextSize.Caption}" MaxWidth="180" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Classes="flat chipvote" Content="✕" IsVisible="{Binding CanVote}" Click="OnSourceChipVoteClick"
+                                                ToolTip.Tip="Questa nota non c'entrava: la cercherò meno per domande così" />
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                     <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ActionsTemplate}" IsVisible="{Binding HasActions}" />
                     <DockPanel Margin="0,4,0,0" IsVisible="{Binding !IsStreaming}">
                         <TextBlock DockPanel.Dock="Right" Text="{Binding Timestamp, StringFormat='{}{0:HH:mm}'}" FontSize="{x:Static app:TextSize.Caption}"
@@ -236,7 +264,7 @@
         <!-- Consecutive messages of one speaker: close together, one tail (on the last of the group). -->
         <Style Selector="Border.user">
             <Setter Property="Margin" Value="40,4,0,4" />
-            <Setter Property="CornerRadius" Value="12,12,3,12" />
+            <Setter Property="CornerRadius" Value="14,14,4,14" />
             <Setter Property="BoxShadow" Value="{DynamicResource BubbleShadow}" />
         </Style>
         <!-- A new message fades in and rises a few pixels (also the ones of a conversation being opened). -->
@@ -260,7 +288,7 @@
         </Style>
         <Style Selector="Border.user.joinsnext">
             <Setter Property="Margin" Value="40,4,0,1" />
-            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="CornerRadius" Value="14" />
         </Style>
         <Style Selector="Border.user.joinsprev.joinsnext">
             <Setter Property="Margin" Value="40,1,0,1" />
@@ -315,11 +343,45 @@
             </Style.Animations>
         </Style>
         <Style Selector="Border.reply">
-            <Setter Property="CornerRadius" Value="12,12,12,3" />
+            <Setter Property="CornerRadius" Value="14,14,14,4" />
             <Setter Property="BoxShadow" Value="{DynamicResource BubbleShadow}" />
         </Style>
+        <!-- Route badge and source chips: quiet, the ink see-through, so they sit on any bubble colour. -->
+        <Style Selector="Border.route">
+            <Setter Property="Background" Value="{DynamicResource Hover}" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="6,1" />
+            <Setter Property="Margin" Value="0,1,0,4" />
+        </Style>
+        <Style Selector="Border.chip">
+            <Setter Property="Background" Value="{DynamicResource Surface}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Hairline}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <BrushTransition Property="Background" Duration="0:0:0.12" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Border.chip:pointerover">
+            <Setter Property="Background" Value="{DynamicResource Selected}" />
+        </Style>
+        <Style Selector="Button.chiplink">
+            <Setter Property="Padding" Value="7,2,6,2" />
+            <Setter Property="Foreground" Value="{DynamicResource LinkInk}" />
+        </Style>
+        <Style Selector="Button.chipvote">
+            <Setter Property="Padding" Value="0,0,7,0" />
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+            <Setter Property="Opacity" Value="0" />
+        </Style>
+        <Style Selector="Border.chip:pointerover Button.chipvote">
+            <Setter Property="Opacity" Value="1" />
+        </Style>
         <Style Selector="Border.reply.joinsnext">
-            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="CornerRadius" Value="14" />
         </Style>
         <Style Selector="DockPanel.message Border.avatar">
             <Setter Property="IsVisible" Value="False" />
@@ -331,17 +393,16 @@
         <Style Selector="DockPanel.message.mentor.joinsnext Border.avatar">
             <Setter Property="Opacity" Value="0" />
         </Style>
+        <!-- Each speaker its own soft colour and a hairline edge; the accent only where it means something. -->
         <Style Selector="Border.reply">
             <Setter Property="Background" Value="{DynamicResource LocalBubble}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource LocalAccent}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Divider}" />
         </Style>
         <Style Selector="Border.reply.claude">
             <Setter Property="Background" Value="{DynamicResource ClaudeBubble}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource ClaudeAccent}" />
         </Style>
         <Style Selector="Border.reply.mentor">
             <Setter Property="Background" Value="{DynamicResource MentorBubble}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource MentorAccent}" />
         </Style>
         <Style Selector="Button.flat">
             <Setter Property="Background" Value="Transparent" />
@@ -358,8 +419,14 @@
             <Setter Property="Foreground" Value="{DynamicResource Muted}" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
+        <Style Selector="Button.head">
+            <Setter Property="CornerRadius" Value="6" />
+        </Style>
         <Style Selector="Button.head:pointerover">
             <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+        </Style>
+        <Style Selector="Button.head:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Hover}" />
         </Style>
         <Style Selector="Button.small">
             <Setter Property="Padding" Value="6,1" />
@@ -395,10 +462,10 @@
             <Setter Property="Background" Value="Transparent" />
         </Style>
         <Style Selector="ToggleButton.tools:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource UserBubble}" />
+            <Setter Property="Background" Value="{DynamicResource Hover}" />
         </Style>
         <Style Selector="ToggleButton.tools:pressed /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource UserBubble}" />
+            <Setter Property="Background" Value="{DynamicResource Pressed}" />
         </Style>
         <!-- A search hit (Ctrl+F): an outline that does not change the layout. -->
         <Style Selector="Border.hit">
@@ -410,59 +477,85 @@
         <!-- Two kinds of buttons in the chat. Primary: the one answer you most likely give (Sì, Rispondi), filled with
              the accent. Secondary: everything else, a pill with the accent on its edge. -->
         <Style Selector="Button.primary">
-            <Setter Property="Background" Value="{DynamicResource ClaudeAccent}" />
-            <Setter Property="Foreground" Value="#1F1C2C" />
+            <Setter Property="Background" Value="{DynamicResource AccentGradient}" />
+            <Setter Property="Foreground" Value="{DynamicResource OnAccent}" />
             <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="CornerRadius" Value="10" />
-            <Setter Property="Padding" Value="12,3" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="14,4" />
             <Setter Property="MinHeight" Value="0" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
         <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.primary:pressed /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource ClaudeAccent}" />
-            <Setter Property="Foreground" Value="#1F1C2C" />
-            <Setter Property="Opacity" Value="0.85" />
+            <Setter Property="Background" Value="{DynamicResource AccentGradient}" />
+            <Setter Property="Foreground" Value="{DynamicResource OnAccent}" />
+            <Setter Property="Opacity" Value="0.88" />
         </Style>
         <Style Selector="Button.primary:disabled /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource ClaudeAccent}" />
-            <Setter Property="Foreground" Value="#1F1C2C" />
+            <Setter Property="Foreground" Value="{DynamicResource OnAccent}" />
             <Setter Property="Opacity" Value="0.4" />
         </Style>
         <Style Selector="Button.secondary">
-            <Setter Property="Background" Value="{DynamicResource ClaudeBubble}" />
+            <Setter Property="Background" Value="{DynamicResource Surface}" />
             <Setter Property="Foreground" Value="{DynamicResource Ink}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource ClaudeAccent}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Hairline}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="10" />
-            <Setter Property="Padding" Value="8,2" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="9,3" />
             <Setter Property="MinHeight" Value="0" />
             <Setter Property="FontSize" Value="{x:Static app:TextSize.Small}" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
         <Style Selector="Button.secondary:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.secondary:pressed /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource UserBubble}" />
+            <Setter Property="Background" Value="{DynamicResource Selected}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ClaudeAccent}" />
             <Setter Property="Foreground" Value="{DynamicResource Ink}" />
         </Style>
+        <Style Selector="Button.secondary /template/ ContentPresenter#PART_ContentPresenter, Button.head /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.option /template/ ContentPresenter#PART_ContentPresenter, Button.suggestion /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.tools /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Transitions">
+                <Transitions>
+                    <BrushTransition Property="Background" Duration="0:0:0.12" />
+                    <BrushTransition Property="BorderBrush" Duration="0:0:0.12" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <!-- The mode dot breathes while a model is answering: the chat is alive even before the first word. -->
+        <Style Selector="Ellipse#ModeDot.busy">
+            <Style.Animations>
+                <Animation Duration="0:0:1.4" IterationCount="Infinite" PlaybackDirection="Alternate" Easing="SineEaseInOut">
+                    <KeyFrame Cue="0%"><Setter Property="Opacity" Value="1" /></KeyFrame>
+                    <KeyFrame Cue="100%"><Setter Property="Opacity" Value="0.35" /></KeyFrame>
+                </Animation>
+            </Style.Animations>
+        </Style>
+        <!-- A thin line of the accent along the top of the working strip, sweeping while it works. -->
+        <Style Selector="Border#WorkingSheen[IsVisible=True]">
+            <Style.Animations>
+                <Animation Duration="0:0:1.6" IterationCount="Infinite" Easing="SineEaseInOut">
+                    <KeyFrame Cue="0%"><Setter Property="TranslateTransform.X" Value="-120" /></KeyFrame>
+                    <KeyFrame Cue="100%"><Setter Property="TranslateTransform.X" Value="320" /></KeyFrame>
+                </Animation>
+            </Style.Animations>
+        </Style>
         <!-- Claude's answer options: cards that take the accent once chosen. -->
         <Style Selector="ToggleButton.option">
-            <Setter Property="Background" Value="{DynamicResource InputBack}" />
+            <Setter Property="Background" Value="{DynamicResource Surface}" />
             <Setter Property="Foreground" Value="{DynamicResource Ink}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource Divider}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Hairline}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="8" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
         <Style Selector="ToggleButton.option:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource UserBubble}" />
+            <Setter Property="Background" Value="{DynamicResource Selected}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ClaudeAccent}" />
             <Setter Property="Foreground" Value="{DynamicResource Ink}" />
         </Style>
         <Style Selector="ToggleButton.option:checked /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.option:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource ClaudeBubble}" />
+            <Setter Property="Background" Value="{DynamicResource Selected}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ClaudeAccent}" />
-            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="BorderThickness" Value="1.5" />
             <Setter Property="Foreground" Value="{DynamicResource Ink}" />
         </Style>
         <!-- The day above its first message ("Ieri", "lunedì 24 novembre"). -->
@@ -470,7 +563,12 @@
             <Setter Property="FontSize" Value="{x:Static app:TextSize.Caption}" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Foreground" Value="{DynamicResource Muted}" />
-            <Setter Property="Margin" Value="0,10,0,6" />
+        </Style>
+        <Style Selector="Border.daypill">
+            <Setter Property="Background" Value="{DynamicResource Hover}" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="10,2" />
+            <Setter Property="Margin" Value="0,12,0,8" />
         </Style>
         <!-- The attachment's ready-made questions: only while the pointer is on the chip. -->
         <Style Selector="Border.attachment WrapPanel.actions">
@@ -481,34 +579,37 @@
         </Style>
         <!-- The message box: a quiet frame, the accent while you type in it. -->
         <Style Selector="Border.inputframe">
-            <Setter Property="BorderBrush" Value="{DynamicResource Muted}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Hairline}" />
+            <Setter Property="BoxShadow" Value="{DynamicResource Elevation1}" />
             <Setter Property="Transitions">
                 <Transitions>
                     <BrushTransition Property="BorderBrush" Duration="0:0:0.15" />
+                    <BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.15" />
                 </Transitions>
             </Setter>
         </Style>
         <Style Selector="Border.inputframe:focus-within">
             <Setter Property="BorderBrush" Value="{DynamicResource ClaudeAccent}" />
+            <Setter Property="BoxShadow" Value="{DynamicResource FocusRing}" />
         </Style>
         <!-- Send: a round button in the accent once there is something to send. -->
         <Style Selector="Button.send">
-            <Setter Property="Width" Value="26" />
-            <Setter Property="Height" Value="26" />
+            <Setter Property="Width" Value="28" />
+            <Setter Property="Height" Value="28" />
             <Setter Property="Padding" Value="0" />
-            <Setter Property="Margin" Value="2,0,3,2" />
-            <Setter Property="CornerRadius" Value="13" />
+            <Setter Property="Margin" Value="2,0,4,4" />
+            <Setter Property="CornerRadius" Value="9" />
             <Setter Property="VerticalAlignment" Value="Bottom" />
             <Setter Property="HorizontalContentAlignment" Value="Center" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="Background" Value="{DynamicResource ClaudeAccent}" />
-            <Setter Property="Foreground" Value="#1F1C2C" />
+            <Setter Property="Foreground" Value="{DynamicResource OnAccent}" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
         <Style Selector="Button.send:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource ClaudeAccent}" />
-            <Setter Property="Foreground" Value="#1F1C2C" />
-            <Setter Property="Opacity" Value="0.85" />
+            <Setter Property="Background" Value="{DynamicResource AccentGradient}" />
+            <Setter Property="Foreground" Value="{DynamicResource OnAccent}" />
+            <Setter Property="Opacity" Value="0.88" />
         </Style>
         <Style Selector="Button.send:disabled /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="Transparent" />
@@ -532,17 +633,20 @@
             <Setter Property="Padding" Value="6,2" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="HorizontalContentAlignment" Value="Left" />
-            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="CornerRadius" Value="6" />
+        </Style>
+        <Style Selector="Button.suggestion:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Hover}" />
         </Style>
         <Style Selector="Button.suggestion.selected">
-            <Setter Property="Background" Value="{DynamicResource ClaudeBubble}" />
+            <Setter Property="Background" Value="{DynamicResource Selected}" />
         </Style>
         <Style Selector="ProgressBar.limit">
             <Setter Property="MinHeight" Value="4" />
             <Setter Property="Height" Value="4" />
             <Setter Property="CornerRadius" Value="2" />
             <Setter Property="Foreground" Value="{DynamicResource ClaudeAccent}" />
-            <Setter Property="Background" Value="{DynamicResource UserBubble}" />
+            <Setter Property="Background" Value="{DynamicResource Pressed}" />
         </Style>
         <Style Selector="ProgressBar.limit.warning">
             <Setter Property="Foreground" Value="{DynamicResource Warning}" />
@@ -551,7 +655,8 @@
 
     <Grid RowDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto">
 
-        <DockPanel x:Name="Header" Margin="2,0,0,6" Background="Transparent">
+        <Border Grid.Row="0" VerticalAlignment="Bottom" Height="1" Background="{DynamicResource Divider}" Margin="-10,0,-10,0" IsHitTestVisible="False" />
+        <DockPanel x:Name="Header" Margin="2,0,0,8" Background="Transparent">
             <!-- The host's own buttons (the bubble: ⛶ and ✕; the board: ✕), rightmost. -->
             <StackPanel x:Name="HeaderExtras" DockPanel.Dock="Right" Orientation="Horizontal" />
             <!-- New conversation, the saved ones and search, in one menu: the header keeps only what changes. -->
@@ -575,7 +680,7 @@
                 <TextBlock x:Name="ModeText" DockPanel.Dock="Left" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" VerticalAlignment="Center" />
                 <Button x:Name="ModelButton" DockPanel.Dock="Left" Classes="small" Margin="6,0,0,0" Padding="6,0" MinHeight="0" Cursor="Hand"
                         VerticalAlignment="Center" Click="OnModelClick"
-                        Background="Transparent" BorderBrush="{DynamicResource Muted}" BorderThickness="1" CornerRadius="8"
+                        Background="{DynamicResource Hover}" BorderBrush="Transparent" BorderThickness="1" CornerRadius="8"
                         Foreground="{DynamicResource Muted}" ToolTip.Tip="Scegli il modello (Claude o locale) · /modello" />
             </DockPanel>
         </DockPanel>
@@ -583,7 +688,7 @@
         <!-- Current task (from the git branch) and its quick actions. -->
         <StackPanel Grid.Row="1">
         <!-- Plan limits as in Claude Code's usage panel; click to keep only the 5-hour one or show them all. -->
-        <Border x:Name="LimitsPanel" Margin="2,0,2,6" Padding="8,5,8,2" CornerRadius="8" Background="{DynamicResource ClaudeBubble}" IsVisible="False"
+        <Border x:Name="LimitsPanel" Margin="2,0,2,6" Padding="10,7,10,3" CornerRadius="10" Background="{DynamicResource Hover}" IsVisible="False"
                 Cursor="Hand" PointerPressed="OnLimitsPressed" ToolTip.Tip="I tuoi limiti di utilizzo, come in Claude Code. Click: chiudi">
             <StackPanel>
             <TextBlock x:Name="UsageText" FontSize="{x:Static app:TextSize.Caption}" Margin="0,0,0,4" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" />
@@ -625,7 +730,7 @@
         <ItemsControl x:Name="PinnedList" Margin="0,0,0,6" IsVisible="False">
             <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="core:ChatEntry">
-                    <Border Margin="0,0,0,3" Padding="8,3" CornerRadius="6" Background="{DynamicResource MentorBubble}"
+                    <Border Margin="0,0,0,3" Padding="8,4" CornerRadius="8" Background="{DynamicResource MentorBubble}"
                             BorderBrush="{DynamicResource MentorAccent}" BorderThickness="2,0,0,0">
                         <DockPanel>
                             <Button DockPanel.Dock="Right" Classes="flat" Width="18" Height="16" Foreground="{DynamicResource Muted}"
@@ -661,10 +766,12 @@
             </ScrollViewer>
             <!-- An empty chat: the buddy and a few ways to start, instead of a blank page. -->
             <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" Margin="12" IsVisible="False">
-                <Border Width="56" Height="56" CornerRadius="28" Background="{DynamicResource MentorBubble}" HorizontalAlignment="Center" ClipToBounds="True">
-                    <Image Source="{DynamicResource MentorAvatar}" Width="44" Height="44" RenderOptions.BitmapInterpolationMode="None" />
+                <!-- The buddy in a ring of the accent, glowing softly. -->
+                <Border Classes="halo" Width="68" Height="68" CornerRadius="34" Background="{DynamicResource MentorBubble}" HorizontalAlignment="Center"
+                        BorderBrush="{DynamicResource AccentGradient}" BorderThickness="2" BoxShadow="{DynamicResource SelectionRing}">
+                    <Image Source="{DynamicResource MentorAvatar}" Width="48" Height="48" RenderOptions.BitmapInterpolationMode="None" />
                 </Border>
-                <TextBlock Text="Ciao! Da dove partiamo?" HorizontalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" />
+                <TextBlock Text="Ciao! Da dove partiamo?" HorizontalAlignment="Center" FontWeight="SemiBold" FontSize="{x:Static app:TextSize.Base}" Foreground="{DynamicResource Ink}" />
                 <WrapPanel HorizontalAlignment="Center">
                     <Button Classes="secondary" Tag="/oggi" Click="OnStarterClick" Margin="3">
                         <chat:IconLabel Label="📅 Cosa c'è oggi" IconSize="12" />
@@ -679,8 +786,8 @@
             </StackPanel>
             <!-- Search in the conversation (Ctrl+F): Enter / ↓ next, Shift+Enter / ↑ previous, Esc closes. -->
             <Border x:Name="SearchBar" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,2,14,0" Padding="6,2"
-                    CornerRadius="8" Background="{DynamicResource InputBack}" BorderBrush="{DynamicResource ClaudeAccent}"
-                    BorderThickness="1" IsVisible="False" ZIndex="1">
+                    CornerRadius="10" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Hairline}"
+                    BorderThickness="1" BoxShadow="{DynamicResource Elevation2}" IsVisible="False" ZIndex="1">
                 <StackPanel Orientation="Horizontal" Spacing="4">
                     <TextBox x:Name="SearchBox" Width="150" MinHeight="0" Padding="4,2" FontSize="{x:Static app:TextSize.Body}" PlaceholderText="Cerca nella chat…"
                              Foreground="{DynamicResource Ink}" />
@@ -700,15 +807,22 @@
             <!-- Scrolled up to read: new text does not pull the chat down, this button does. -->
             <Button x:Name="JumpToEndButton" Classes="small" IsVisible="False"
                     HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,6" Click="OnJumpToEndClick"
-                    Background="{DynamicResource ClaudeBubble}" Foreground="{DynamicResource Ink}"
-                    BorderBrush="{DynamicResource ClaudeAccent}" BorderThickness="1" CornerRadius="10" Cursor="Hand">
+                    Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}"
+                    BorderBrush="{DynamicResource Hairline}" BorderThickness="1" CornerRadius="14" Cursor="Hand">
                 <chat:IconLabel Label="↓ ultimi messaggi" IconSize="12" />
             </Button>
         </Panel>
 
         <!-- A model is answering: how long it has been working and a button to stop it. -->
-        <Border x:Name="WorkingStrip" Grid.Row="3" Margin="0,6,0,0" Padding="8,3" CornerRadius="8"
-                Background="{DynamicResource UserBubble}" IsVisible="False">
+        <Border x:Name="WorkingStrip" Grid.Row="3" Margin="0,6,0,0" Padding="10,4" CornerRadius="10"
+                Background="{DynamicResource Hover}" IsVisible="False" ClipToBounds="True">
+            <Panel>
+            <Border x:Name="WorkingSheen" Height="2" Width="120" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,-4,0,0"
+                    Background="{DynamicResource AccentLine}" IsHitTestVisible="False">
+                <Border.RenderTransform>
+                    <TranslateTransform />
+                </Border.RenderTransform>
+            </Border>
             <DockPanel>
                 <Button DockPanel.Dock="Right" Classes="small" Click="OnStopClick" Cursor="Hand"
                         ToolTip.Tip="Interrompe la risposta (/stop); la conversazione resta">
@@ -717,12 +831,13 @@
                 <TextBlock x:Name="WorkingText" VerticalAlignment="Center" FontSize="{x:Static app:TextSize.Small}" Foreground="{DynamicResource Muted}"
                            TextTrimming="CharacterEllipsis" />
             </DockPanel>
+            </Panel>
         </Border>
 
         <!-- Pending attachment (clipboard, dropped files/images): a compact chip; the ready-made questions show
              under the pointer. -->
-        <Border x:Name="AttachmentPanel" Classes="attachment" Grid.Row="4" Margin="0,8,0,0" Padding="6,4" CornerRadius="8"
-                Background="{DynamicResource UserBubble}" IsVisible="False">
+        <Border x:Name="AttachmentPanel" Classes="attachment" Grid.Row="4" Margin="0,8,0,0" Padding="8,5" CornerRadius="10"
+                Background="{DynamicResource Hover}" BorderBrush="{DynamicResource Hairline}" BorderThickness="1" IsVisible="False">
             <StackPanel>
                 <DockPanel>
                     <Button DockPanel.Dock="Right" Classes="flat head" Width="20" Height="20" VerticalAlignment="Center"
@@ -751,8 +866,8 @@
         </Border>
 
         <!-- "/" commands matching what is typed: ↑/↓ to choose, Tab or Enter to complete. -->
-        <Border x:Name="SuggestionsPanel" Grid.Row="5" Margin="0,6,0,0" Padding="3" CornerRadius="8" IsVisible="False"
-                Background="{DynamicResource InputBack}" BorderBrush="{DynamicResource ClaudeAccent}" BorderThickness="1">
+        <Border x:Name="SuggestionsPanel" Grid.Row="5" Margin="0,6,0,0" Padding="4" CornerRadius="12" IsVisible="False"
+                Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Hairline}" BorderThickness="1" BoxShadow="{DynamicResource Elevation2}">
             <ItemsControl x:Name="SuggestionsList">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="chat:SuggestionView">
@@ -769,7 +884,7 @@
             </ItemsControl>
         </Border>
 
-        <Border Grid.Row="6" Classes="inputframe" Margin="0,8,0,0" CornerRadius="8" BorderThickness="1"
+        <Border Grid.Row="6" Classes="inputframe" Margin="0,8,0,0" CornerRadius="12" BorderThickness="1"
                 Background="{DynamicResource InputBack}">
             <DockPanel>
                 <Button x:Name="SendButton" DockPanel.Dock="Right" Classes="send" IsEnabled="False" Click="OnSendClick"

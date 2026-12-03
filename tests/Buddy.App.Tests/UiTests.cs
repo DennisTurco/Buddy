@@ -262,7 +262,8 @@ public class UiTests
     public void Bruce_is_the_built_in_character_and_the_slime_is_a_choice()
     {
         // The headless platform does not decode images (every PNG is 1×1 here): what is checked is where frames come from.
-        foreach (var state in Enum.GetValues<PetState>())
+        // Search and Route have no strips of Bruce's own: he uses "think" (checked below).
+        foreach (var state in Enum.GetValues<PetState>().Except([PetState.Search, PetState.Route]))
         {
             foreach (var mode in Enum.GetValues<ChatMode>())
             {
@@ -275,6 +276,8 @@ public class UiTests
         var bruce = new Buddy.App.Pet.PetSprites(new PetSettings());
         Assert.That(bruce.Frames(PetState.Idle, ChatMode.Local)[0], Is.InstanceOf<Avalonia.Media.Imaging.CroppedBitmap>(), "Bruce: cut from his strips");
         Assert.That(bruce.WalkFrames(ChatMode.Claude)[0], Is.InstanceOf<Avalonia.Media.Imaging.CroppedBitmap>());
+        Assert.That(bruce.Frames(PetState.Search, ChatMode.Local)[0], Is.InstanceOf<Avalonia.Media.Imaging.CroppedBitmap>(), "searching, Bruce thinks: never the slime");
+        Assert.That(bruce.Frames(PetState.Route, ChatMode.Claude)[0], Is.InstanceOf<Avalonia.Media.Imaging.CroppedBitmap>());
 
         Assert.That(bruce.RestFrames(ChatMode.Local), Is.Not.Null.And.Not.Empty, "Bruce curls up now and then");
         Assert.That(bruce.IsClassicBruce, Is.False, "48 px by default");

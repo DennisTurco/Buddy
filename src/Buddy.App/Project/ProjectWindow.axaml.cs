@@ -35,6 +35,7 @@ public partial class ProjectWindow : Window
         ("notes", "📚  Note", "Note"),
         ("graph", "🕸  Grafo", "Grafo delle note"),
         ("week", "📅  Settimana", "Settimana"),
+        ("flow", "📈  Flusso", "Flusso del lavoro"),
         ("costs", "💳  Costi", "Costi di Claude"),
         ("decisions", "⚖  Decisioni", "Decisioni"),
         ("glossary", "📖  Glossario", "Glossario"),
@@ -122,7 +123,10 @@ public partial class ProjectWindow : Window
 
         var name = string.IsNullOrWhiteSpace(_settings.ActivePreset) ? Path.GetFileName(_settings.ProjectPath.TrimEnd('/', '\\')) : _settings.ActivePreset;
         ProjectName.Text = name;
-        ProjectPath.Text = _settings.ProjectPath;
+        // The folder's last two parts ("…/Progetti/GestioPro", "~" for home): the whole path, cut in the middle of a
+        // name, said nothing. The full one is in the tooltip.
+        ProjectPath.Text = ShortPath(_settings.ProjectPath);
+        ToolTip.SetTip(ProjectPath, _settings.ProjectPath);
         ToolTip.SetTip(ProjectPath, _settings.ProjectPath);
         Title = $"{name} · Progetto";
 
@@ -2880,5 +2884,19 @@ public partial class ProjectWindow : Window
         }
 
         e.Handled = true;
+    }
+
+    /// <summary>A folder shown short: the home folder as "~", then only its last two parts after "…".</summary>
+    internal static string ShortPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return "";
+        }
+
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var shown = home.Length > 0 && path.StartsWith(home, StringComparison.Ordinal) ? "~" + path[home.Length..] : path;
+        var parts = shown.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length <= 3 ? shown : "…/" + string.Join('/', parts[^2..]);
     }
 }

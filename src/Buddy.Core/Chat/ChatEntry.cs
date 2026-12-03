@@ -28,6 +28,12 @@ public enum PetState
 
     /// <summary>The mentor has something to say: waits until the chat is opened.</summary>
     Speak,
+
+    /// <summary>Looking through the notes for an answer (the search, before the local model writes).</summary>
+    Search,
+
+    /// <summary>Reading a message to decide where it goes (the router).</summary>
+    Route,
 }
 
 public enum ChatMode
@@ -54,10 +60,17 @@ public class ChatEntry(Speaker speaker, string text = "") : INotifyPropertyChang
         set
         {
             var wasWaiting = IsWaiting;
+            var hadSources = _text.Contains(SourceChip.Prefix, StringComparison.Ordinal);
             Set(ref _text, value);
             if (wasWaiting != IsWaiting)
             {
                 RaisePropertyChanged(nameof(IsWaiting));
+            }
+
+            if (hadSources || _text.Contains(SourceChip.Prefix, StringComparison.Ordinal))
+            {
+                RaisePropertyChanged(nameof(SourceChips));
+                RaisePropertyChanged(nameof(HasSourceChips));
             }
         }
     }
@@ -109,6 +122,7 @@ public class ChatEntry(Speaker speaker, string text = "") : INotifyPropertyChang
         {
             Set(ref _actions, value);
             RaisePropertyChanged(nameof(HasActions));
+            RaisePropertyChanged(nameof(SourceChips));
         }
     }
 
@@ -186,6 +200,35 @@ public class ChatEntry(Speaker speaker, string text = "") : INotifyPropertyChang
 
     /// <summary>A finished model answer: the bubble offers quick follow-ups (simpler, an example, a summary).</summary>
     public bool CanFollowUp => Speaker is Speaker.Claude or Speaker.Local && this is not PermissionEntry;
+
+    /// <summary>
+    /// Where the router sent the message this entry answers, as a small badge ("🏠 note", "📝 /stato", "✨ Claude"); null
+    /// when the router did not read it. <see cref="RouteTip"/> says what decided it and why.
+    /// </summary>
+    public string? RouteBadge
+    {
+        get => _routeBadge;
+        set
+        {
+            Set(ref _routeBadge, value);
+            RaisePropertyChanged(nameof(HasRoute));
+        }
+    }
+
+    private string? _routeBadge;
+
+    public string? RouteTip { get; set; }
+
+    /// <summary>
+    /// The notes an answer used, from its "Fonti: [a](link) · [b](link)" line (also in a reopened conversation): the
+    /// bubble draws them as chips and hides the line. Each chip's <see cref="SourceChip.VoteCommand"/> says "this one
+    /// had nothing to do with it", while the answer can still be voted.
+    /// </summary>
+    public IReadOnlyList<SourceChip> SourceChips => SourceChip.Parse(Text, Actions);
+
+    public bool HasSourceChips => SourceChips.Count > 0;
+
+    public bool HasRoute => _routeBadge is not null;
 
     /// <summary>The "Chiedi a Claude" button is shown (local answer, finished, not yet escalated).</summary>
     public bool CanEscalate
@@ -354,5 +397,43 @@ public sealed class ToolActivityEntry : ChatEntry
         return lines.Length > 0 && lines.All(l => l.StartsWith(Mark, StringComparison.Ordinal))
             ? lines.Select(l => l[Mark.Length..]).ToList()
             : null;
+    }
+}
+
+/// <summary>A note an answer used, drawn as a chip: its label, what opens it, and the command voting it down (null when it can't be).</summary>
+public sealed record SourceChip(string Label, string Link, string? VoteCommand)
+{
+    public const string Prefix = "Fonti: [";
+
+    public bool CanVote => VoteCommand is not null;
+
+    /// <summary>The chips of the "Fonti:" line of <paramref name="text"/>; the vote token comes from the answer's "/voto giu N" button.</summary>
+    public static IReadOnlyList<SourceChip> Parse(string text, IReadOnlyList<ChatAction> actions)
+    {
+        var start = text.LastIndexOf(Prefix, StringComparison.Ordinal);
+        if (start < 0 || (start > 0 && text[start - 1] != '\n'))
+        {
+            return [];
+        }
+
+        var end = text.IndexOf('\n', start);
+        var line = end < 0 ? text[start..] : text[start..end];
+        var token = actions.Select(a => a.Command).FirstOrDefault(c => c.StartsWith("/voto giu ", StringComparison.Ordinal))?["/voto giu ".Length..].Trim();
+        return System.Text.RegularExpressions.Regex.Matches(line, @"\[(?<label>[^\]]+)\]\((?<link>[^)\s]+)\)")
+            .Select((m, i) => new SourceChip(m.Groups["label"].Value, m.Groups["link"].Value, token is null ? null : $"/voto giu {token} {i}"))
+            .ToList();
+    }
+
+    /// <summary>The text without its "Fonti:" line, for the bubble that shows the chips instead.</summary>
+    public static string HideLine(string text)
+    {
+        var start = text.LastIndexOf(Prefix, StringComparison.Ordinal);
+        if (start < 0 || (start > 0 && text[start - 1] != '\n'))
+        {
+            return text;
+        }
+
+        var end = text.IndexOf('\n', start);
+        return (text[..start] + (end < 0 ? "" : text[(end + 1)..])).TrimEnd();
     }
 }

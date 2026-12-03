@@ -30,18 +30,32 @@
         <Style Selector="Border.grip">
             <Setter Property="Background" Value="Transparent" />
         </Style>
+        <Style Selector="Button.frame">
+            <Setter Property="CornerRadius" Value="6" />
+        </Style>
         <Style Selector="Button.frame:pointerover">
             <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+        </Style>
+        <Style Selector="Button.frame:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Hover}" />
         </Style>
     </Window.Styles>
 
     <!-- The frame of the speech bubble; the chat itself is the ChatView, the same one the project board shows.
          Margin leaves room for the drop shadow and the tail pointing at the pet. -->
-    <Grid Margin="10,10,10,4" RowDefinitions="*,14">
-        <Border CornerRadius="16" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Frame}" BorderThickness="2"
-                BoxShadow="0 2 12 0 #40000000">
+    <Grid Margin="14,12,14,4" RowDefinitions="*,14">
+        <Border CornerRadius="14" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Hairline}" BorderThickness="1"
+                BoxShadow="{DynamicResource Elevation3}">
+            <Panel>
+            <!-- The same faint glow of the accent under the header. -->
+            <Border Height="110" VerticalAlignment="Top" CornerRadius="14,14,0,0" Background="{DynamicResource AccentGlow}" IsHitTestVisible="False" />
             <chat:ChatView x:Name="Chat" Margin="10">
                 <chat:ChatView.HeaderButtons>
+                    <!-- The project board, one click from the chat (the board has the same chat on its right). -->
+                    <Button x:Name="BoardButton" Classes="frame" Margin="0,0,2,0"
+                            Click="OnBoardClick" ToolTip.Tip="Apri la bacheca del progetto">
+                        <chat:LineIcon Data="{StaticResource IconBoard}" />
+                    </Button>
                     <Button x:Name="MaximizeButton" Classes="frame" Margin="0,0,2,0"
                             Click="OnMaximizeClick" ToolTip.Tip="Schermo intero (F11 o doppio click sul titolo)">
                         <chat:LineIcon Data="{StaticResource IconMaximize}" />
@@ -51,6 +65,7 @@
                     </Button>
                 </chat:ChatView.HeaderButtons>
             </chat:ChatView>
+            </Panel>
         </Border>
 
         <!-- In the margin around the bubble, over nothing visible: hidden while full screen. -->
@@ -64,8 +79,8 @@
 
         <!-- Tail of the speech bubble towards the pet: an open path, so only the two slanted sides are stroked
              and the fill hides the bubble's border underneath. -->
-        <Path x:Name="Tail" Grid.Row="1" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-3,44,0"
-              Data="M0,0 L14,14 L20,0" Fill="{DynamicResource Paper}" Stroke="{DynamicResource Frame}" StrokeThickness="2"
+        <Path x:Name="Tail" Grid.Row="1" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-2,40,0"
+              Data="M0,0 L14,14 L20,0" Fill="{DynamicResource Paper}" Stroke="{DynamicResource Hairline}" StrokeThickness="1"
               StrokeJoin="Round" />
     </Grid>
 </Window>

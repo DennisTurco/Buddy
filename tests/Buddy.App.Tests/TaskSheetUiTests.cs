@@ -37,7 +37,7 @@ public class TaskSheetUiTests
             window.Select(columns.Single(c => c.Column.Key == "todo").Cards.Single());
             await SettleAsync();
             Assert.That(window.SheetPanel.IsVisible, Is.True);
-            Assert.That(window.SheetTitle.Text, Does.Contain("Cosa manca"));
+            Assert.That(window.SheetTitle.Text, Does.Contain("Cosa manca").IgnoreCase);
             Assert.That(window.SheetView.Markdown, Is.EqualTo("- WS reali"));
 
             window.BeginEditSheet();
@@ -80,7 +80,7 @@ public class TaskSheetUiTests
             window.Select(card);
             await SettleAsync();
             Assert.That(window.SheetPanel.IsVisible, Is.True);
-            Assert.That(window.SheetTitle.Text, Does.Contain("Come è stato fatto"));
+            Assert.That(window.SheetTitle.Text, Does.Contain("Come è stato fatto").IgnoreCase);
             Assert.That(window.SheetEmpty.IsVisible, Is.True);
             window.Close();
         }

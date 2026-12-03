@@ -127,11 +127,12 @@ public class LocalAiTests
         var reading = new TaskCompletionSource<string>();
         var conversation = Chat((_, _, _) => reading.Task);
 
-        var sending = conversation.SendAsync("a che punto è la T-001?");
+        // Not a message the rules decide alone: the model reads it.
+        var sending = conversation.SendAsync("mi dici la situazione della T-001?");
         await Task.Delay(50);
 
         Assert.That(conversation.Entries.Select(e => e.Speaker), Is.EqualTo(new[] { Speaker.User, Speaker.Local }), "message and bubble at once");
-        Assert.That(conversation.Entries[0].Text, Is.EqualTo("a che punto è la T-001?"));
+        Assert.That(conversation.Entries[0].Text, Is.EqualTo("mi dici la situazione della T-001?"));
         Assert.That(conversation.Entries[1].IsWaiting, Is.True);
         Assert.That(conversation.Entries[1].WaitingText, Is.EqualTo("Leggo il messaggio…"));
         Assert.That((conversation.IsAnswering, conversation.IsRouting, conversation.Answering), Is.EqualTo((true, true, (Speaker?)Speaker.Local)));

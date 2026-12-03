@@ -28,6 +28,8 @@ public static partial class KeywordRanker
         "ti", "ci", "si", "lo", "la", "le", "il", "un", "di", "da", "in", "su", "tra", "fra", "ma", "se", "ho", "hai",
         "ha", "era", "sei", "mio", "mia", "tuo", "tua", "suo", "sua", "più", "piu", "poi", "già", "gia", "qui", "qua",
         "are", "for", "you", "how", "this", "that", "from", "about", "have", "has", "cosi", "ecco", "dopo", "prima",
+        "quanto", "quanta", "quanti", "quante", "vuol", "dire", "significa", "cos", "dov", "com", "qual", "sai", "puoi",
+        "mai", "sempre", "ogni", "molto", "poco", "essere", "avere", "stato", "stata",
     };
 
     /// <summary>
@@ -60,7 +62,9 @@ public static partial class KeywordRanker
             var df = documents.Count(d => d.Counts.ContainsKey(t));
             return Math.Log(1 + (documents.Count - df + 0.5) / (df + 0.5));
         });
-        var total = idf.Values.Sum();
+        // Words no piece has (the way the question is put: "teniamo", "lavora") say nothing about which piece answers:
+        // they do not count against the coverage. One generic word still needs the question's other known words.
+        var total = terms.Where(t => documents.Any(d => d.Counts.ContainsKey(t))).Sum(t => idf[t]);
 
         var ranked = new List<(int Index, double Score)>();
         for (var i = 0; i < documents.Count; i++)
@@ -133,12 +137,23 @@ public static partial class KeywordRanker
         return plain.ToString();
     }
 
-    /// <summary>A light stem for Italian and English: a final "s" and up to two final vowels go ("migrazioni" → "migrazion").</summary>
+    /// <summary>Italian verb endings removed from long words, so "conserviamo", "conservano" and "conservati" meet.</summary>
+    private static readonly string[] VerbEndings = ["iamo", "ando", "endo", "ano", "ono", "are", "ere", "ire", "ato", "ati", "ata", "ate", "ito", "iti", "uto", "ava", "eva"];
+
+    /// <summary>
+    /// A light stem for Italian and English: a common verb ending on long words, a final "s" and up to two final vowels
+    /// go ("migrazioni" → "migrazion", "cancelliamo" → "cancell").
+    /// </summary>
     internal static string Stem(string term)
     {
         if (term.Length < 6 || !term.All(char.IsLetter))
         {
             return term;
+        }
+
+        if (term.Length >= 8 && VerbEndings.FirstOrDefault(e => term.EndsWith(e, StringComparison.Ordinal)) is { } ending)
+        {
+            term = term[..^ending.Length];
         }
 
         if (term.EndsWith('s') && !term.EndsWith("ss", StringComparison.Ordinal))

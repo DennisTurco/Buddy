@@ -45,6 +45,8 @@ public sealed class PetSprites
     private static readonly string[] Sad = With(Blink, (10, ".KBBBBBBBBBBBBK."), (11, ".KBBBBKBBKBBBBK."));
     private static readonly string[] StepLeft = With(Open, (14, "...KK......KK..."));
     private static readonly string[] StepRight = With(Open, (13, "...KKBBBBBBKK..."), (14, ".....KK..KK....."));
+    private static readonly string[] LookLeft = With(Open, (7, ".KBDWBBBBDWBBBK."), (8, ".KBDDBBBBDDBBBK."));
+    private static readonly string[] LookRight = With(Open, (7, ".KBBBDWBBBBDWBK."), (8, ".KBBBDDBBBBDDBK."));
     private static readonly string[] Joy = With(Open, (7, ".KBBDDBBBBDDBBK."), (8, ".KBDBBDBBDBBDBK."), (10, ".KBBBKBBBBKBBBK."), (11, ".KBBBBKKKKBBBBK."));
 
     private static readonly Color DefaultLocal = Color.FromRgb(0x7F, 0xD1, 0xAE);
@@ -61,7 +63,9 @@ public sealed class PetSprites
     {
         if (!_cache.TryGetValue((state, mode), out var frames))
         {
-            frames = LoadCustom(state, mode) ?? LoadBruce(FileName(state, mode)) ?? Bitmaps(BuiltIn(state, mode));
+            frames = LoadCustom(state, mode) ?? LoadBruce(FileName(state, mode))
+                ?? (state is PetState.Search or PetState.Route ? LoadBruce(FileName(PetState.Think, mode)) : null) // no strips of his own yet: Bruce thinks; the badge tells them apart
+                ?? Bitmaps(BuiltIn(state, mode));
             _cache[(state, mode)] = frames;
         }
 
@@ -167,6 +171,8 @@ public sealed class PetSprites
         PetState.Error => "?",
         PetState.Happy => tick % 2 == 0 ? "♪" : "✓",
         PetState.Speak => tick % 2 == 0 ? "💬" : " 💬",
+        PetState.Search => tick % 2 == 0 ? "🔍" : " 🔍",
+        PetState.Route => (tick % 3) switch { 0 => "?", 1 => "?→", _ => "→" },
         _ => "",
     };
 
@@ -213,6 +219,10 @@ public sealed class PetSprites
         {
             FileName(state, mode),
             FileName(state, ChatMode.Local),
+
+            // The newer states fall back to "think" in a folder drawn before them.
+            FileName(state is PetState.Search or PetState.Route ? PetState.Think : PetState.Idle, mode),
+            FileName(state is PetState.Search or PetState.Route ? PetState.Think : PetState.Idle, ChatMode.Local),
             FileName(PetState.Idle, mode),
             FileName(PetState.Idle, ChatMode.Local),
         };
@@ -277,6 +287,8 @@ public sealed class PetSprites
             PetState.Error => [R(Sad)],
             PetState.Happy => [R(Joy)],
             PetState.Speak => [R(Open), R(Open), R(Surprised)],
+            PetState.Search => [R(LookLeft), R(LookLeft), R(LookRight), R(LookRight)],
+            PetState.Route => [R(LookLeft), R(LookUp), R(LookRight), R(LookUp)],
             _ => [.. Enumerable.Repeat(R(Open), 11), R(Blink)], // one array repeated: one bitmap
         };
     }

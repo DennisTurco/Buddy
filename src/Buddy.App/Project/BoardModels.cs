@@ -50,6 +50,9 @@ public static class Flow
         _ => [],
     };
 
+    /// <summary>The step's colour as "#RRGGBB" (page cards take it as a string).</summary>
+    public static string AccentHex(string key) => Accents.GetValueOrDefault(key, "#A29DB8");
+
     public static IBrush Accent(string key) => new SolidColorBrush(Color.Parse(Accents.GetValueOrDefault(key, "#A29DB8")));
 
     internal const string RejectAsk = "Motivo del rifiuto (e, se vuoi, «Riconsiderare se: …»):";
@@ -861,6 +864,9 @@ public sealed record PageCard(string Title, string? Subtitle, IReadOnlyList<Chip
 
     public bool HasActions => Actions.Count > 0;
 
+    /// <summary>Nothing to show (a day with nothing registered): drawn a step back.</summary>
+    public bool IsQuiet { get; init; }
+
     public bool HasSubtitle => !string.IsNullOrWhiteSpace(Subtitle);
 
     public bool HasChips => Chips.Count > 0;
@@ -889,6 +895,9 @@ public sealed record PageContent(string Subtitle, string? Header, IReadOnlyList<
 {
     /// <summary>Panels with charts, between the header and the cards (Il mio profilo).</summary>
     public IReadOnlyList<Avalonia.Controls.Control> Charts { get; init; } = [];
+
+    /// <summary>The charts above the header instead of under it (Costi: the picture first, the tables after).</summary>
+    public bool ChartsFirst { get; init; }
 }
 
 /// <summary>A result of the Ctrl+K box: what it is, and what Enter does with it.</summary>

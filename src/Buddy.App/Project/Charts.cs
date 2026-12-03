@@ -239,6 +239,9 @@ public sealed class BarChart : ChartBase
 
     public Color Color { get; init; } = Color.Parse("#B99BF5");
 
+    /// <summary>Written after each value (" $").</summary>
+    public string Unit { get; init; } = "";
+
     private const double RowHeight = 24;
 
     protected override Size MeasureOverride(Size availableSize) =>
@@ -254,7 +257,7 @@ public sealed class BarChart : ChartBase
         var labels = Rows.Select(r => Text(r.Label, 11, Muted)).ToList();
         var labelWidth = Math.Min(Bounds.Width * 0.42, labels.Max(l => l.Width) + 10);
         var notes = Rows.Select(r => r.Value is null ? Text(r.Note ?? "n.d.", 10, Muted) : null).ToList();
-        var valueWidth = Math.Max(54, notes.Max(n => n?.Width ?? 0) + 12);
+        var valueWidth = Math.Max(54 + Unit.Length * 6, notes.Max(n => n?.Width ?? 0) + 12);
         var track = Math.Max(20, Bounds.Width - labelWidth - valueWidth);
         var trackBrush = Brush("Divider", new SolidColorBrush(Colors.Gray, 0.2));
         var fill = new SolidColorBrush(Color);
@@ -272,7 +275,7 @@ public sealed class BarChart : ChartBase
                 context.DrawRectangle(fill, null, bar.WithWidth(track * Math.Clamp(v / Max, 0, 1)), 5, 5);
             }
 
-            var number = notes[i] ?? Text(Format(value!.Value), 11, Ink, bold: true);
+            var number = notes[i] ?? Text(Format(value!.Value) + Unit, 11, Ink, bold: true);
             var x = labelWidth + track + 8;
             context.DrawText(number, new Point(x, middle - number.Height / 2));
             if (change is { } c && c != 0)
@@ -284,14 +287,31 @@ public sealed class BarChart : ChartBase
     }
 }
 
-/// <summary>Columns, each a stack of parts, with its total on top and its label under.</summary>
+/// <summary>
+/// Columns, each a stack of parts, with its total on top and its label under. Many columns (a month of days): only
+/// every <see cref="LabelEvery"/>-th label, totals off (<see cref="ShowTotals"/>), and a dashed line at
+/// <see cref="Average"/> when set. <see cref="Highlight"/> draws one column's labels in the ink (today).
+/// </summary>
 public sealed class ColumnChart : ChartBase
 {
     public required IReadOnlyList<string> Labels { get; init; }
 
     public required IReadOnlyList<IReadOnlyList<ColumnPart>> Columns { get; init; }
 
+    public int LabelEvery { get; init; } = 1;
+
+    public bool ShowTotals { get; init; } = true;
+
+    /// <summary>Written after the totals and the average ("$", " giorni").</summary>
+    public string Unit { get; init; } = "";
+
+    public double? Average { get; init; }
+
+    public int? Highlight { get; init; }
+
     public ColumnChart() => Height = 170;
+
+    private string Value(double value) => Unit == "$" ? value.ToString(value >= 10 ? "0" : "0.0", Italian) + " $" : Format(value) + Unit;
 
     public override void Render(DrawingContext context)
     {
@@ -302,9 +322,9 @@ public sealed class ColumnChart : ChartBase
 
         const double top = 16, bottom = 22;
         var height = Bounds.Height - top - bottom;
-        var max = Math.Max(1, Columns.Max(c => c.Sum(p => p.Value)));
+        var max = Math.Max(Unit == "$" ? 0.01 : 1, Columns.Count == 0 ? 0 : Columns.Max(c => c.Sum(p => p.Value)));
         var slot = Bounds.Width / Labels.Count;
-        var barWidth = Math.Min(34, slot * 0.6);
+        var barWidth = Math.Max(2, Math.Min(34, slot * (Labels.Count > 20 ? 0.7 : 0.6)));
         context.DrawLine(GridPen, new Point(0, top + height), new Point(Bounds.Width, top + height));
         for (var i = 0; i < Labels.Count; i++)
         {
@@ -318,20 +338,117 @@ public sealed class ColumnChart : ChartBase
                     continue;
                 }
 
-                var h = height * part.Value / max;
-                context.DrawRectangle(new SolidColorBrush(part.Color), null, new Rect(x, y - h, barWidth, h), 2, 2);
+                var h = Math.Max(1.5, height * part.Value / max);
+                context.DrawRectangle(new SolidColorBrush(part.Color), null, new Rect(x, y - h, barWidth, h), Math.Min(3, barWidth / 3), Math.Min(3, barWidth / 3));
                 y -= h;
                 total += part.Value;
             }
 
-            if (total > 0)
+            if (ShowTotals && total > 0)
             {
-                var value = Text(Format(total), 10, Ink, bold: true);
+                var value = Text(Value(total), 10, Ink, bold: true);
                 context.DrawText(value, new Point(x + (barWidth - value.Width) / 2, y - value.Height - 1));
             }
 
-            var label = Text(Labels[i], 10, Muted);
-            context.DrawText(label, new Point(slot * i + (slot - label.Width) / 2, top + height + 5));
+            if (i % Math.Max(1, LabelEvery) == 0 || i == Highlight)
+            {
+                var label = Text(Labels[i], 10, i == Highlight ? Ink : Muted, bold: i == Highlight);
+                var lx = Math.Clamp(slot * i + (slot - label.Width) / 2, 0, Math.Max(0, Bounds.Width - label.Width));
+                context.DrawText(label, new Point(lx, top + height + 5));
+            }
+        }
+
+        if (Average is > 0 and var average)
+        {
+            var ay = top + height - height * average / max;
+            var pen = new Pen(Muted, 1, new DashStyle([4, 3], 0));
+            context.DrawLine(pen, new Point(0, ay), new Point(Bounds.Width, ay));
+            var label = Text("media " + Value(average), 10, Muted);
+            context.DrawText(label, new Point(Bounds.Width - label.Width, ay - label.Height - 1));
+        }
+    }
+}
+
+/// <summary>A point of a <see cref="ScatterChart"/>.</summary>
+public sealed record ScatterPoint(double X, double Y, Color Color);
+
+/// <summary>
+/// Points on two axes from 0, with the axis names, a few round ticks, and an optional reference line through the
+/// origin (y = <see cref="ReferenceSlope"/> × x) named <see cref="ReferenceLabel"/>: above it took longer than that.
+/// </summary>
+public sealed class ScatterChart : ChartBase
+{
+    public required IReadOnlyList<ScatterPoint> Points { get; init; }
+
+    public string XLabel { get; init; } = "";
+
+    public string YLabel { get; init; } = "";
+
+    public double? ReferenceSlope { get; init; }
+
+    public string ReferenceLabel { get; init; } = "";
+
+    public ScatterChart() => Height = 230;
+
+    /// <summary>1, 2, 5, 10, 20, 50… just above <paramref name="value"/>.</summary>
+    private static double Nice(double value)
+    {
+        var power = Math.Pow(10, Math.Floor(Math.Log10(Math.Max(value, 1e-9))));
+        foreach (var step in new[] { 1, 2, 5, 10 })
+        {
+            if (step * power >= value)
+            {
+                return step * power;
+            }
+        }
+
+        return 10 * power;
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        if (Points.Count == 0 || Bounds.Width <= 0)
+        {
+            return;
+        }
+
+        const double left = 34, bottom = 30, top = 8, right = 8;
+        var width = Bounds.Width - left - right;
+        var height = Bounds.Height - top - bottom;
+        var maxX = Nice(Points.Max(p => p.X) * 1.05);
+        var maxY = Nice(Math.Max(Points.Max(p => p.Y), ReferenceSlope is { } s ? Math.Min(maxX * s, Points.Max(p => p.Y) * 1.5) : 0) * 1.05);
+        Point At(double x, double y) => new(left + width * x / maxX, top + height - height * y / maxY);
+
+        for (var i = 0; i <= 4; i++)
+        {
+            var gy = top + height * i / 4;
+            context.DrawLine(GridPen, new Point(left, gy), new Point(left + width, gy));
+            var yt = Text(Format(maxY * (4 - i) / 4), 10, Muted);
+            context.DrawText(yt, new Point(left - yt.Width - 5, gy - yt.Height / 2));
+            var xt = Text(Format(maxX * i / 4), 10, Muted);
+            context.DrawText(xt, new Point(Math.Clamp(left + width * i / 4 - xt.Width / 2, 0, Bounds.Width - xt.Width), top + height + 4));
+        }
+
+        var xLabel = Text(XLabel, 10, Muted);
+        context.DrawText(xLabel, new Point(left + width - xLabel.Width, top + height + 16));
+        var yLabel = Text(YLabel, 10, Muted);
+        context.DrawText(yLabel, new Point(left + 4, top));
+
+        if (ReferenceSlope is { } slope)
+        {
+            var end = Math.Min(maxX, maxY / slope);
+            var pen = new Pen(Muted, 1, new DashStyle([4, 3], 0));
+            context.DrawLine(pen, At(0, 0), At(end, end * slope));
+            var label = Text(ReferenceLabel, 10, Muted);
+            var tip = At(end, end * slope);
+            context.DrawText(label, new Point(Math.Min(tip.X + 4, Bounds.Width - label.Width), Math.Max(top, tip.Y - label.Height)));
+        }
+
+        foreach (var point in Points)
+        {
+            var at = At(point.X, point.Y);
+            var color = point.Color;
+            context.DrawEllipse(new SolidColorBrush(Color.FromArgb(90, color.R, color.G, color.B)), new Pen(new SolidColorBrush(color), 1.5), at, 5, 5);
         }
     }
 }
@@ -339,7 +456,9 @@ public sealed class ColumnChart : ChartBase
 /// <summary>The panels that hold the charts on a page: a title, an optional line under it, the chart and its legend.</summary>
 public static class ChartPanels
 {
-    public static Control Panel(string title, string? subtitle, Control chart, IEnumerable<(string Name, Color Color, bool Dashed)>? legend = null)
+    /// <param name="wide">As wide as two cards (a month of days); one card's width on a narrow window.</param>
+    public static Control Panel(string title, string? subtitle, Control chart, IEnumerable<(string Name, Color Color, bool Dashed)>? legend = null,
+        bool wide = false)
     {
         var stack = new StackPanel { Spacing = 6 };
         stack.Children.Add(new TextBlock { Text = title, FontWeight = FontWeight.SemiBold, FontSize = TextSize.Base, TextWrapping = TextWrapping.Wrap });
@@ -373,7 +492,7 @@ public static class ChartPanels
 
         var panel = new Border { Child = stack, Margin = new Thickness(0, 0, 12, 12) };
         panel.Classes.Add("panel");
-        panel.Bind(Layoutable.WidthProperty, panel.GetResourceObservable("PageCardWidth"));
+        panel.Bind(Layoutable.WidthProperty, panel.GetResourceObservable(wide ? "PageWideWidth" : "PageCardWidth"));
         return panel;
     }
 
@@ -386,6 +505,27 @@ public static class ChartPanels
         Grid.SetColumn(right, 1);
         grid.Children.Add(left);
         grid.Children.Add(right);
+        return grid;
+    }
+
+    /// <summary>One bar split in parts by their values (zero parts left out), rounded at the ends.</summary>
+    public static Control Segments(IReadOnlyList<(double Value, Color Color)> parts)
+    {
+        var shown = parts.Where(p => p.Value > 0).ToList();
+        var grid = new Grid { Height = 14, Margin = new Thickness(0, 6, 0, 2), ColumnDefinitions = [] };
+        for (var i = 0; i < shown.Count; i++)
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition(shown[i].Value, GridUnitType.Star));
+            var part = new Border
+            {
+                Background = new SolidColorBrush(shown[i].Color),
+                Margin = new Thickness(0, 0, i < shown.Count - 1 ? 2 : 0, 0),
+                CornerRadius = new CornerRadius(i == 0 ? 5 : 0, i == shown.Count - 1 ? 5 : 0, i == shown.Count - 1 ? 5 : 0, i == 0 ? 5 : 0),
+            };
+            Grid.SetColumn(part, i);
+            grid.Children.Add(part);
+        }
+
         return grid;
     }
 }

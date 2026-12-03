@@ -11,9 +11,12 @@ namespace Buddy.App;
 /// </summary>
 internal static class Appearance
 {
+    /// <summary>The desktop is in dark mode (set at startup and when it changes; see <see cref="FollowSystem"/>).</summary>
+    public static bool SystemIsDark { get; private set; }
+
     public static void Apply(Window window, AppearanceSettings appearance, bool font = true)
     {
-        var theme = appearance.Theme;
+        var theme = appearance.Effective(SystemIsDark);
         var defaults = ThemeColors.Light();
         void Brush(string key, string value, string fallback) =>
             window.Resources[key] = new SolidColorBrush(Pet.PetSprites.ParseColor(value, Color.Parse(fallback)));
@@ -45,14 +48,17 @@ internal static class Appearance
 
         // Inline code: the same look as a see-through ink, because the markdown viewer paints it over the selection
         // highlight; an opaque background hid the selected `code` while copying.
-        window.Resources["InlineCodeBack"] = new SolidColorBrush(ink, 0.16);
-        window.Resources["InlineCodeBackSoft"] = new SolidColorBrush(ink, 0.08);
-        window.Resources["Divider"] = new SolidColorBrush(ink, 0.12);
-        window.Resources["SelectionRing"] = new BoxShadows(new BoxShadow { Spread = 1.5, Color = accent });
+        window.Resources["InlineCodeBack"] = new SolidColorBrush(SeeThrough(ink, 0.16));
+        window.Resources["InlineCodeBackSoft"] = new SolidColorBrush(SeeThrough(ink, 0.08));
+        window.Resources["Divider"] = new SolidColorBrush(SeeThrough(ink, 0.12));
+        // The selected card: a ring in the accent and a soft glow of it around.
+        window.Resources["SelectionRing"] = new BoxShadows(new BoxShadow { Spread = 1.5, Color = accent },
+            [new BoxShadow { OffsetY = 6, Blur = 20, Spread = -4, Color = Color.FromArgb(Luminance(paper) < 0.5 ? (byte)110 : (byte)80, accent.R, accent.G, accent.B) }]);
         window.Resources["LinkInk"] = new SolidColorBrush(Luminance(paper) < 0.5 ? accent : Mix(accent, ink, 0.45));
 
         // Code colours readable on the paper: One Dark on a dark one, One Light on a light one.
         var dark = Luminance(paper) < 0.5;
+        Tokens(window, paper, ink, accent, dark);
         foreach (var (key, light, night) in new[]
                  {
                      ("SynKeyword", "#A626A4", "#C678DD"), ("SynString", "#3E8E3C", "#98C379"), ("SynComment", "#8A8798", "#7F848E"),
@@ -78,13 +84,78 @@ internal static class Appearance
     }
 
     /// <summary>
+    /// The neutral layer of the look, derived from any theme's paper, ink and accent so every colour set gets it:
+    /// hover and pressed as a see-through ink, the selection as a tint of the accent, hairline borders, three steps of
+    /// elevation (stronger on a dark paper, where light shadows vanish), the focus ring and the ink on accent fills.
+    /// </summary>
+    private static void Tokens(Window window, Color paper, Color ink, Color accent, bool dark)
+    {
+        window.Resources["Hover"] = new SolidColorBrush(SeeThrough(ink, dark ? 0.08 : 0.05));
+        window.Resources["Pressed"] = new SolidColorBrush(SeeThrough(ink, dark ? 0.13 : 0.09));
+        window.Resources["Selected"] = new SolidColorBrush(SeeThrough(accent, dark ? 0.20 : 0.16));
+        window.Resources["Hairline"] = new SolidColorBrush(Mix(paper, ink, dark ? 0.18 : 0.13));
+        window.Resources["Surface"] = new SolidColorBrush(dark ? Mix(paper, Colors.White, 0.045) : Mix(paper, Colors.White, 0.7));
+        window.Resources["Canvas"] = new SolidColorBrush(dark ? Mix(paper, Colors.Black, 0.18) : Mix(paper, ink, 0.035));
+        window.Resources["OnAccent"] = new SolidColorBrush(Luminance(accent) > 0.55 ? Color.Parse("#17151F") : Colors.White);
+        window.Resources["AccentSoft"] = new SolidColorBrush(SeeThrough(accent, 0.12));
+
+        // Gradients from the accent: a filled button that catches the light (lighter at the top left), and a glow
+        // that fades from the top of a page or of the chat into the paper.
+        var lift = Mix(accent, Colors.White, dark ? 0.22 : 0.28);
+        window.Resources["AccentGradient"] = new LinearGradientBrush
+        {
+            StartPoint = new Avalonia.RelativePoint(0, 0, Avalonia.RelativeUnit.Relative),
+            EndPoint = new Avalonia.RelativePoint(1, 1, Avalonia.RelativeUnit.Relative),
+            GradientStops = { new GradientStop(lift, 0), new GradientStop(accent, 1) },
+        };
+        window.Resources["AccentGlow"] = new LinearGradientBrush
+        {
+            StartPoint = new Avalonia.RelativePoint(0, 0, Avalonia.RelativeUnit.Relative),
+            EndPoint = new Avalonia.RelativePoint(0, 1, Avalonia.RelativeUnit.Relative),
+            GradientStops =
+            {
+                new GradientStop(Color.FromArgb(dark ? (byte)34 : (byte)26, accent.R, accent.G, accent.B), 0),
+                new GradientStop(Color.FromArgb(0, accent.R, accent.G, accent.B), 1),
+            },
+        };
+        window.Resources["AccentLine"] = new LinearGradientBrush
+        {
+            StartPoint = new Avalonia.RelativePoint(0, 0, Avalonia.RelativeUnit.Relative),
+            EndPoint = new Avalonia.RelativePoint(1, 0, Avalonia.RelativeUnit.Relative),
+            GradientStops = { new GradientStop(Color.FromArgb(0, accent.R, accent.G, accent.B), 0), new GradientStop(accent, 0.5), new GradientStop(Color.FromArgb(0, accent.R, accent.G, accent.B), 1) },
+        };
+        window.Resources["FocusRing"] = new BoxShadows(new BoxShadow { Spread = 3, Color = Color.FromArgb(dark ? (byte)80 : (byte)64, accent.R, accent.G, accent.B) });
+
+        static BoxShadows Shadows(params (double Y, double Blur, double Spread, byte Alpha)[] layers)
+        {
+            var list = layers.Select(l => new BoxShadow { OffsetY = l.Y, Blur = l.Blur, Spread = l.Spread, Color = Color.FromArgb(l.Alpha, 0, 0, 0) }).ToArray();
+            return new BoxShadows(list[0], list[1..]);
+        }
+
+        window.Resources["Elevation1"] = dark ? Shadows((1, 2, 0, 90), (0, 0, 0, 0)) : Shadows((1, 2, 0, 14), (1, 3, 0, 10));
+        window.Resources["Elevation2"] = dark ? Shadows((8, 20, -6, 140), (2, 4, 0, 70)) : Shadows((8, 20, -6, 38), (2, 4, 0, 14));
+        window.Resources["Elevation3"] = dark ? Shadows((18, 44, -10, 170), (4, 12, 0, 90)) : Shadows((18, 44, -10, 64), (4, 12, 0, 26));
+        window.Resources["BubbleShadow"] = dark ? Shadows((1, 2, 0, 60), (0, 0, 0, 0)) : Shadows((1, 2, 0, 12), (0, 0, 0, 0));
+    }
+
+    /// <summary>
     /// The default "Segoe UI" becomes Windows 11's Segoe UI Variable (drawn for reading at text sizes), with the
-    /// classic one behind it on Windows 10. A font the user picked is kept as it is.
+    /// classic one behind it on Windows 10, and the built-in Inter elsewhere. A font the user picked is kept as it is.
     /// </summary>
     internal static string UiFont(string family) =>
-        OperatingSystem.IsWindows() && family.Trim().Equals("Segoe UI", StringComparison.OrdinalIgnoreCase)
-            ? "Segoe UI Variable Text, Segoe UI"
-            : family;
+        !family.Trim().Equals("Segoe UI", StringComparison.OrdinalIgnoreCase) ? family
+        : OperatingSystem.IsWindows() ? "Segoe UI Variable Text, Segoe UI"
+        : Inter;
+
+    /// <summary>The Inter font shipped with the app (Avalonia.Fonts.Inter): the default text font outside Windows.</summary>
+    internal const string Inter = "fonts:Inter#Inter";
+
+    /// <summary>
+    /// A colour with its transparency in its alpha, not in the brush's Opacity: the hover and selection fades
+    /// (BrushTransition) blend colours only, so a brush Opacity would flash the full colour for a moment.
+    /// </summary>
+    private static Color SeeThrough(Color color, double opacity) =>
+        Color.FromArgb((byte)Math.Round(255 * opacity), color.R, color.G, color.B);
 
     private static Color Mix(Color from, Color to, double amount) => Color.FromRgb(
         (byte)(from.R + ((to.R - from.R) * amount)),
@@ -100,7 +171,7 @@ internal static class Appearance
     /// </summary>
     public static void ApplyControls(Window window, AppearanceSettings appearance)
     {
-        var accent = Pet.PetSprites.ParseColor(appearance.Theme.ClaudeAccent, Color.Parse("#B99BF5"));
+        var accent = Pet.PetSprites.ParseColor(appearance.Effective(SystemIsDark).ClaudeAccent, Color.Parse("#B99BF5"));
         foreach (var key in new[] { "SystemAccentColor", "SystemAccentColorDark1", "SystemAccentColorDark2", "SystemAccentColorDark3",
                      "SystemAccentColorLight1", "SystemAccentColorLight2", "SystemAccentColorLight3" })
         {
@@ -154,8 +225,50 @@ internal static class Appearance
     /// <summary>Dark or light Fluent controls (text boxes, tabs, lists), following the chat's background.</summary>
     public static ThemeVariant Variant(AppearanceSettings appearance)
     {
-        var back = Pet.PetSprites.ParseColor(appearance.Theme.Background, Color.Parse(ThemeColors.Light().Background));
+        var back = Pet.PetSprites.ParseColor(appearance.Effective(SystemIsDark).Background, Color.Parse(ThemeColors.Light().Background));
         var luminance = (0.299 * back.R + 0.587 * back.G + 0.114 * back.B) / 255;
         return luminance < 0.5 ? ThemeVariant.Dark : ThemeVariant.Light;
+    }
+
+    /// <summary>
+    /// Reads the desktop's light or dark mode and, with "segui il tema del sistema", repaints the open windows when it
+    /// changes (GNOME and Windows tell the app; nothing to restart). Windows opened later pick it up by themselves.
+    /// </summary>
+    public static void FollowSystem(Avalonia.Application app, AppearanceSettings appearance)
+    {
+        if (app.PlatformSettings is not { } platform)
+        {
+            return;
+        }
+
+        SystemIsDark = platform.GetColorValues().ThemeVariant == Avalonia.Platform.PlatformThemeVariant.Dark;
+        platform.ColorValuesChanged += (_, values) =>
+        {
+            var dark = values.ThemeVariant == Avalonia.Platform.PlatformThemeVariant.Dark;
+            if (dark == SystemIsDark)
+            {
+                return;
+            }
+
+            SystemIsDark = dark;
+            if (!appearance.FollowSystemTheme || app.ApplicationLifetime is not Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
+            {
+                return;
+            }
+
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                foreach (var window in desktop.Windows)
+                {
+                    Apply(window, appearance, font: false);
+                    window.RequestedThemeVariant = Variant(appearance);
+                    if (window.Resources.ContainsKey("WindowBack"))
+                    {
+                        ApplyControls(window, appearance);
+                        window.Resources["WindowBack"] = window.Resources["Paper"];
+                    }
+                }
+            });
+        };
     }
 }

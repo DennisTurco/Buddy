@@ -150,7 +150,7 @@ public sealed partial class Conversation : INotifyPropertyChanged, IAsyncDisposa
         + "per cominciare qualcosa qui: /chiacchiera, /pillola o /ripasso (/nuova svuota questa chat).";
 
     /// <summary>Claude or the local model is working: the mentor waits.</summary>
-    public bool IsBusy => _claudeBusy || _petState is PetState.Think or PetState.Work or PetState.Alert;
+    public bool IsBusy => _claudeBusy || _petState is PetState.Think or PetState.Work or PetState.Alert or PetState.Search or PetState.Route;
 
     private bool ClaudeBusy
     {
@@ -815,6 +815,7 @@ public sealed partial class Conversation : INotifyPropertyChanged, IAsyncDisposa
         {
             Mode = ChatMode.Claude;
             AddSystem(Phrases.SwitchedToClaude);
+            LearnRoute(call.Rest, Llm.RouteKind.Claude);
             if (call.Rest.Length > 0 || call.Attachment is not null)
             {
                 await AskClaudeAsync(call.Rest, call.Attachment);
@@ -830,6 +831,7 @@ public sealed partial class Conversation : INotifyPropertyChanged, IAsyncDisposa
         {
             Mode = ChatMode.Local;
             AddSystem(Phrases.SwitchedToLocal);
+            LearnRoute(call.Rest, Llm.RouteKind.Local);
             if (call.Rest.Length > 0 || call.Attachment is not null)
             {
                 await AskLocalAsync(call.Rest, call.Attachment);
@@ -1111,9 +1113,11 @@ public sealed partial class Conversation : INotifyPropertyChanged, IAsyncDisposa
         }
 
         Add(UserEntry(question, attachment));
-        var answer = new ChatEntry(Speaker.Local) { IsStreaming = true, Question = question, QuestionAttachment = attachment };
+        var (badge, tip) = TakeRoute();
+        var answer = new ChatEntry(Speaker.Local) { IsStreaming = true, Question = question, QuestionAttachment = attachment, RouteBadge = badge, RouteTip = tip };
         Add(answer);
-        PetState = PetState.Think;
+        PetState = PetState.Search; // the notes first; "think" once the words arrive
+        answer.WaitingText = "Cerco nelle note…";
 
         if (attachment?.Images.Count > 0)
         {
@@ -1129,9 +1133,23 @@ public sealed partial class Conversation : INotifyPropertyChanged, IAsyncDisposa
         try
         {
             var attachmentText = attachment?.ToPromptText(_options.Value.Assistant.MaxAttachmentChars);
+            var written = new System.Text.StringBuilder();
             await foreach (var delta in _local.AskAsync(question, _currentTask?.Id, attachmentText, stop.Token))
             {
+                if (written.Length == 0)
+                {
+                    PetState = PetState.Think;
+                }
+
+                written.Append(delta);
                 OnUi(() => answer.Text += delta);
+            }
+
+            // What the answer cites from nowhere (ids, dates, files not in the notes it was given) is pointed out.
+            if (_local.LastContext is { } given
+                && Context.Grounding.Warning(Context.Grounding.Unsupported(written.ToString(), given.Text, question, _options.Value.TaskIdPattern)) is { } warning)
+            {
+                OnUi(() => answer.Text += $"\n\n{warning}");
             }
 
             if (_local.LastContext?.SourcesMarkdown() is { } sources)

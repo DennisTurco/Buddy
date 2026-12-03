@@ -295,6 +295,25 @@ working (Claude), alert (permission request), error.
   answered with a `control_response`. The session id is kept so the conversation resumes with `--resume`.
 - `Buddy.App` — Avalonia: `Pet/` (sprite drawn from character grids in `PetSprites.cs`), `Chat/` (bubble),
   `Settings/`, `Platform/` (per-OS services), `Theme.axaml` (colours and styles shared by every window).
+- **The local brain.** A plain message is routed in three steps: fixed rules (`Llm/RouteShortcuts.cs`: "segnami…",
+  "a che punto è T-12", code or a stack trace → Claude) decide at once; then the message is compared by meaning with
+  example messages and with the user's corrections (`Llm/RouteMemory.cs`, `<data>/routes.jsonl`: "Non era questo",
+  "Prova tu", "No, mandalo a Claude"), in milliseconds; only unclear messages wait for the local model, whose prompt
+  shows the latest corrections. The answer carries a badge (⚡ /stato, 🏠 note locali, ✨ per Claude) whose tooltip
+  says what decided. Small jobs ask Ollama for a JSON Schema (structured outputs); every request uses the same
+  `num_ctx` (`Ollama.ContextTokens`), and longer texts are cut by the buddy (oldest history first, long attachments
+  condensed in pieces) instead of silently by Ollama. The search (`Context/SemanticIndex.cs`) fuses words and meaning,
+  keeps at most two pieces per note and drops near-copies; a short follow-up ("e chi l'ha deciso?") is also searched
+  with the question before it. After a local answer, ids, dates and file names it cites that are not in the notes it
+  was given are listed under it (`Context/Grounding.cs`). The sources show as chips: ✕ on one votes only that note
+  down. `BrainTests` measures recall@3 on a small fixed vault.
+- **Backup.** `Impostazioni → Esporta backup…` (bottom left) saves a zip with the data folder (settings, saved
+  conversations, chat history, mentor state, router corrections, votes, drafts) under `dati/` and the mentor's journal
+  under `diario/`. The Jira and Azure DevOps tokens, the Whisper models, the search cache and the logs are left out;
+  the project vaults stay in their Obsidian folders. To restore: close Buddy, copy `dati/` back into `<data>` (and the
+  journal into its folder), start it again. The zip carries the same steps in `LEGGIMI.txt`.
+- **Theme.** `Impostazioni → Aspetto → Segui il tema del sistema` switches every open window to the chosen dark
+  theme while the desktop is dark, and back.
 
 ## Logs
 

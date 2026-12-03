@@ -223,6 +223,10 @@ public sealed record BuiltContext(string Text, IReadOnlyList<ContextSource> Sour
         return linked.Count == 0 ? null : "Fonti: " + string.Join(" · ", linked.Select(s => $"[{s.Label}]({s.Link})"));
     }
 
+    /// <summary>The key of each source of <see cref="SourcesMarkdown"/>, in its order (null where the search cannot weigh it).</summary>
+    public IReadOnlyList<string?> LinkedKeys() =>
+        Sources.Where(s => s.Link is not null && !s.Background).DistinctBy(s => s.Link).Select(s => s.Key).ToList();
+
     /// <summary>The sources listed under the answer that the search can weigh (the 👍 / 👎 apply to them).</summary>
     public IReadOnlyList<string> VotableKeys() =>
         Sources.Where(s => s.Link is not null && !s.Background && s.Key is not null).Select(s => s.Key!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();

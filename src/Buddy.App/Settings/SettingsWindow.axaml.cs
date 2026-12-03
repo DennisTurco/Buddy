@@ -61,6 +61,8 @@ public partial class SettingsWindow : Window
         (Logo.UsesPixelArt(_settings.Appearance) ? LogoPixel
             : string.Equals(_settings.Appearance.Logo, Logo.Greyhound, StringComparison.OrdinalIgnoreCase) ? LogoGreyhound
             : LogoModern).IsChecked = true;
+        DarkThemeCombo.ItemsSource = Buddy.Core.ThemeColors.BuiltIn.Select(t => t.Name)
+            .Concat(_settings.Appearance.CustomThemes.Select(t => t.Name)).Distinct().ToList();
         BuildThemeRows();
         BuildThemePresets();
         BuildPetColorRows();
@@ -298,6 +300,61 @@ public partial class SettingsWindow : Window
         grid.Children.Add(text);
         grid.Children.Add(box);
         grid.Children.Add(swatch);
+    }
+
+    /// <summary>
+    /// "Esporta backup…": the data folder and the journal in a zip, where the user chooses (Downloads by default).
+    /// Uses the journal set here (also before saving); the tokens and the Whisper models stay out.
+    /// </summary>
+    private async void OnBackupClick(object? sender, RoutedEventArgs e)
+    {
+        var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+        var file = await StorageProvider.SaveFilePickerAsync(new Avalonia.Platform.Storage.FilePickerSaveOptions
+        {
+            Title = "Salva il backup di Buddy",
+            SuggestedFileName = Buddy.Core.Backup.FileName(DateTime.Now),
+            DefaultExtension = "zip",
+            SuggestedStartLocation = Directory.Exists(downloads) ? await StorageProvider.TryGetFolderFromPathAsync(new Uri(downloads)) : null,
+            FileTypeChoices = [new Avalonia.Platform.Storage.FilePickerFileType("Archivio zip") { Patterns = ["*.zip"] }],
+        });
+        if (file is null || Avalonia.Platform.Storage.StorageProviderExtensions.TryGetLocalPath(file) is not { } path)
+        {
+            return;
+        }
+
+        BackupButton.IsEnabled = false;
+        BackupResult.Text = "Preparo il backup…";
+        try
+        {
+            var journal = _settings.Mentor.JournalPath;
+            var result = await Task.Run(() => Buddy.Core.Backup.Create(SettingsStore.Folder, journal, path));
+            BackupResult.Text = $"✓ {result.Files} file, {result.Bytes / 1024.0 / 1024.0:0.#} MB";
+            ToolTip.SetTip(BackupResult, path);
+            Shell.Open(Path.GetDirectoryName(path)!);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            BackupResult.Text = $"Non riesco a scrivere il backup: {ex.Message}";
+        }
+        finally
+        {
+            BackupButton.IsEnabled = true;
+        }
+    }
+
+    /// <summary>The router's learned corrections removed (routes.jsonl); the built-in examples stay. Applies after the restart.</summary>
+    private void OnForgetRoutesClick(object? sender, RoutedEventArgs e)
+    {
+        var file = Path.Combine(SettingsStore.Folder, "routes.jsonl");
+        try
+        {
+            File.Delete(file);
+            LocalModelsResult.Text = "Correzioni dimenticate: valgono dal prossimo avvio.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            LocalModelsResult.Text = $"Non riesco a cancellarle: {ex.Message}";
+        }
     }
 
     private void ApplyTheme(ThemeColors theme)

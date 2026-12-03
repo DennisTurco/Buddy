@@ -115,6 +115,7 @@ public static class Memory
             }
 
             var knownText = Normalize(known);
+            var knownLines = known.Split('\n').Select(l => Context.KeywordRanker.Terms(l).ToHashSet()).Where(t => t.Count >= 3).ToList();
             var terms = Glossary.Parse(known).Select(t => t.Term).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
             var items = new List<MemoryItem>();
             foreach (var item in list.EnumerateArray())
@@ -132,6 +133,7 @@ public static class Memory
                     _ => null,
                 };
                 if (parsed is not null && (knownText.Length == 0 || !knownText.Contains(Normalize(parsed.Text), StringComparison.Ordinal))
+                    && !SaidAlready(parsed.Text, knownLines)
                     && !items.Any(i => i.Kind == parsed.Kind && Normalize(i.Text) == Normalize(parsed.Text)))
                 {
                     items.Add(parsed);
@@ -144,6 +146,19 @@ public static class Memory
         {
             return null;
         }
+    }
+
+    /// <summary>Share of a proposal's words that a line of the vault must have to be the same thing in other words.</summary>
+    internal const double SameWords = 0.75;
+
+    /// <summary>
+    /// The vault already says it, in other words: most of the proposal's meaningful words (stems, ids) are on one of its
+    /// lines. Short proposals (under three such words) are only compared whole, above.
+    /// </summary>
+    private static bool SaidAlready(string text, IReadOnlyList<HashSet<string>> knownLines)
+    {
+        var terms = Context.KeywordRanker.Terms(text).ToHashSet();
+        return terms.Count >= 3 && knownLines.Any(line => terms.Count(line.Contains) >= SameWords * terms.Count);
     }
 
     /// <summary>"conversazione del 3 dic «Come avvio il TaskExecutor»": the source of what is saved from it.</summary>

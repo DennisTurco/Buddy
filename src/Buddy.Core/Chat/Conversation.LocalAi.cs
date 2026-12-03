@@ -17,6 +17,12 @@ public sealed partial class Conversation
     /// <summary>When the router started reading the message the local model then answers: the wait counts from there.</summary>
     private DateTimeOffset? _routedAt;
 
+    /// <summary>The last message the router read and what it decided: a "/l" or "/c" of the same text corrects or confirms it.</summary>
+    private (string Input, RouteDecision Decision)? _lastRoute;
+
+    /// <summary>The route of the message being answered now, for the answer's badge; taken once.</summary>
+    private RouteDecision? _answerRoute;
+
     /// <summary>The local model's jobs, for the windows too (card form, dictation); null in tests without it.</summary>
     public LocalAi? LocalAi { get; }
 
@@ -38,7 +44,7 @@ public sealed partial class Conversation
         // Reading the message takes the local model a few seconds: the message and a waiting bubble show at once
         // (the answer replaces the bubble), and the working strip counts the time.
         ShowPending(input, "Leggo il messaggio…");
-        PetState = PetState.Think;
+        PetState = PetState.Route;
         IsRouting = true;
         _routedAt = DateTimeOffset.Now;
         AnswerStarted ??= _routedAt;
@@ -65,8 +71,10 @@ public sealed partial class Conversation
             return false;
         }
 
-        _log.LogDebug("Router: {Kind} {Action} «{Text}»", decision.Kind, decision.Action, decision.Text);
+        _log.LogDebug("Router: {Kind} {Action} «{Text}» ({Source}: {Reason})", decision.Kind, decision.Action, decision.Text, decision.Source, decision.Reason);
+        _lastRoute = (input.Trim(), decision);
         var inClaude = Mode == ChatMode.Claude;
+        _answerRoute = inClaude ? null : decision;
         switch (decision)
         {
             // Writes: always confirmed, with the way back to the model the user was talking to.
@@ -74,6 +82,8 @@ public sealed partial class Conversation
                 Add(new ChatEntry(Speaker.User, input));
                 Add(new ChatEntry(Speaker.Local, $"Lo aggiungo a To-do Appunti?\n\n> {decision.Text}")
                 {
+                    RouteBadge = Badge(decision),
+                    RouteTip = Tip(decision),
                     Actions =
                     [
                         new ChatAction("📝 Aggiungi", $"/appunto {decision.Text}", "Scrive l'appunto in To-do Appunti"),
@@ -93,6 +103,8 @@ public sealed partial class Conversation
                 Add(new ChatEntry(Speaker.User, input));
                 Add(new ChatEntry(Speaker.Local, "Mi sembra un lavoro per Claude: legge il codice e ragiona meglio di me.")
                 {
+                    RouteBadge = Badge(decision),
+                    RouteTip = Tip(decision),
                     Actions =
                     [
                         new ChatAction("Chiedi a Claude", $"/c {input}", "Passa a Claude e gli manda il messaggio"),
@@ -124,9 +136,72 @@ public sealed partial class Conversation
         }
 
         await RunAsync(registered, new CommandCall(command, rest, input, null));
-        if (Entries.LastOrDefault() is { Speaker: Speaker.Local } answer && answer.Actions.Count == 0)
+        _answerRoute = null;
+        if (Entries.LastOrDefault() is { Speaker: Speaker.Local } answer)
         {
-            OnUi(() => answer.Actions = [new ChatAction("Non era questo", $"/l {input}", $"Ho usato {command}: rispondo alla domanda invece")]);
+            OnUi(() =>
+            {
+                answer.RouteBadge = Badge(decision);
+                answer.RouteTip = Tip(decision);
+                if (answer.Actions.Count == 0)
+                {
+                    answer.Actions = [new ChatAction("Non era questo", $"/l {input}", $"Ho usato {command}: rispondo alla domanda invece")];
+                }
+            });
+        }
+    }
+
+    /// <summary>The badge of a routed answer: where the message went.</summary>
+    internal static string Badge(RouteDecision decision) => decision switch
+    {
+        { Kind: RouteKind.Action, Action: "appunto" } => "📝 appunto",
+        { Kind: RouteKind.Action } => $"⚡ /{decision.Action}",
+        { Kind: RouteKind.Claude } => "✨ per Claude",
+        _ => "🏠 note locali",
+    };
+
+    /// <summary>The badge's tooltip: what decided the route and why.</summary>
+    internal static string Tip(RouteDecision decision)
+    {
+        var who = decision.Source switch
+        {
+            RouteSource.Rule => "Deciso da una regola fissa (subito)",
+            RouteSource.Examples => "Deciso dagli esempi, anche le tue correzioni (in un attimo)",
+            _ => "Deciso dal modello locale",
+        };
+        return decision.Reason.Length > 0 ? $"{who}: {decision.Reason}." : who + ".";
+    }
+
+    /// <summary>The route of the answer starting now, when the router sent this very message here.</summary>
+    private (string? Badge, string? Tip) TakeRoute()
+    {
+        var route = _answerRoute;
+        _answerRoute = null;
+        return route is null ? (null, null) : (Badge(route), Tip(route));
+    }
+
+    /// <summary>
+    /// "/l text" or "/c text" right after the router read the same text (the buttons under its answer): the user's
+    /// choice is kept as an example, so the next similar message goes there by itself.
+    /// </summary>
+    private void LearnRoute(string text, RouteKind chosen)
+    {
+        if (_lastRoute is not { } last || !string.Equals(last.Input, text.Trim(), StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _lastRoute = null;
+        if (LocalAi?.Routes is not { } routes || !routes.Record(text, chosen))
+        {
+            return;
+        }
+
+        if (last.Decision.Kind != chosen)
+        {
+            AddSystem(chosen == RouteKind.Claude
+                ? "Ricevuto: messaggi come questo li proporrò a Claude."
+                : "Ricevuto: a messaggi come questo risponderò io con le note.");
         }
     }
 
@@ -144,7 +219,17 @@ public sealed partial class Conversation
             return;
         }
 
-        var hits = await _semantic.SearchAsync(call.Rest, max: 6, taskId: _currentTask?.Id);
+        PetState = PetState.Search;
+        IReadOnlyList<Context.SemanticHit> hits;
+        try
+        {
+            hits = await _semantic.SearchAsync(call.Rest, max: 6, taskId: _currentTask?.Id);
+        }
+        finally
+        {
+            PetState = PetState.Idle;
+        }
+
         var words = call.Rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var fresh = hits.Where(h => h.Kind != Context.SearchSourceKind.Vault || !words.All(w => h.Text.Contains(w, StringComparison.OrdinalIgnoreCase)))
             .Take(5).ToList();
@@ -168,7 +253,7 @@ public sealed partial class Conversation
     // ---- Feedback on the sources ------------------------------------------------------------------------------
 
     /// <summary>The answers whose sources can still be voted: the question and the sources, by the token in the buttons.</summary>
-    private readonly Dictionary<int, (string Question, IReadOnlyList<string> Sources)> _votable = [];
+    private readonly Dictionary<int, (string Question, IReadOnlyList<string> Sources, IReadOnlyList<string?> Chips)> _votable = [];
 
     private int _nextVote;
 
@@ -182,7 +267,7 @@ public sealed partial class Conversation
         }
 
         var token = ++_nextVote;
-        _votable[token] = (question, keys);
+        _votable[token] = (question, keys, context!.LinkedKeys());
         return
         [
             new ChatAction("👍 Fonti utili", $"/voto su {token}", "Le note usate erano quelle giuste: le cercherò un po' più spesso"),
@@ -190,10 +275,28 @@ public sealed partial class Conversation
         ];
     }
 
-    /// <summary>"/voto su|giu N" (from the buttons): writes the vote on this PC; the search weighs it from now on.</summary>
+    /// <summary>
+    /// "/voto su|giu N" (from the buttons): writes the vote on this PC; the search weighs it from now on.
+    /// "/voto giu N i" (the ✕ on a source chip): only that source had nothing to do with it; the others can still be voted.
+    /// </summary>
     private Task VoteAsync(CommandCall call)
     {
         var parts = call.Rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 3 && int.TryParse(parts[1], out var chipToken) && int.TryParse(parts[2], out var chip)
+            && _votable.TryGetValue(chipToken, out var answer) && _semantic?.Feedback is { } chipFeedback)
+        {
+            if (chip < 0 || chip >= answer.Chips.Count || answer.Chips[chip] is not { } key)
+            {
+                AddSystem("Questa fonte non si può votare.");
+                return Task.CompletedTask;
+            }
+
+            AddSystem(chipFeedback.Record(answer.Question, [key], -1)
+                ? "👎 Grazie: per domande così cercherò meno quella nota."
+                : "Non riesco a salvare il voto.");
+            return Task.CompletedTask;
+        }
+
         if (parts.Length != 2 || !int.TryParse(parts[1], out var token) || !_votable.Remove(token, out var voted) || _semantic?.Feedback is not { } feedback)
         {
             AddSystem("Questo voto non vale più: le fonti di quella risposta non sono più in memoria.");

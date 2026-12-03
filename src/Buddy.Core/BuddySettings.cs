@@ -485,6 +485,13 @@ public sealed class OllamaSettings
     /// <summary>How long Ollama keeps the model in memory after a reply (Ollama duration syntax).</summary>
     public string KeepAlive { get; set; } = "30m";
 
+    /// <summary>
+    /// Context window of the local model (Ollama's num_ctx), the same for every request so the model is never reloaded.
+    /// Longer prompts are cut by the buddy (oldest history first, long attachments in pieces) instead of by Ollama.
+    /// More = more memory and a slower first token.
+    /// </summary>
+    public int ContextTokens { get; set; } = 8192;
+
     /// <summary>Personality and rules of the local model; empty uses the built-in prompt.</summary>
     public string SystemPrompt { get; set; } = "";
 }
@@ -623,6 +630,28 @@ public sealed class AppearanceSettings
 
     /// <summary>Colour sets saved by the user from Impostazioni → Aspetto, next to the built-in ones (<see cref="ThemeColors.BuiltIn"/>).</summary>
     public List<NamedTheme> CustomThemes { get; set; } = [];
+
+    /// <summary>
+    /// With the system in dark mode the windows use <see cref="DarkThemeName"/> instead of <see cref="Theme"/>, and switch
+    /// back when it turns light again, while running. <see cref="Theme"/> stays the one chosen for the light mode.
+    /// </summary>
+    public bool FollowSystemTheme { get; set; }
+
+    /// <summary>The theme (built-in or saved) used while the system is dark, with <see cref="FollowSystemTheme"/>.</summary>
+    public string DarkThemeName { get; set; } = "Scuro";
+
+    /// <summary>The colours to draw with: the dark theme when following a dark system, the chosen one otherwise.</summary>
+    public ThemeColors Effective(bool systemIsDark)
+    {
+        if (!FollowSystemTheme || !systemIsDark)
+        {
+            return Theme;
+        }
+
+        return ThemeColors.BuiltIn.FirstOrDefault(t => string.Equals(t.Name, DarkThemeName, StringComparison.OrdinalIgnoreCase)).Create?.Invoke()
+               ?? CustomThemes.FirstOrDefault(t => string.Equals(t.Name, DarkThemeName, StringComparison.OrdinalIgnoreCase))?.Colors
+               ?? ThemeColors.Dark();
+    }
 }
 
 /// <summary>A colour set with a name: a built-in theme or one saved by the user.</summary>

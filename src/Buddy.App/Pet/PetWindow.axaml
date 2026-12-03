@@ -34,6 +34,15 @@
                 <DropShadowEffect Color="White" BlurRadius="4" OffsetX="0" OffsetY="0" Opacity="1" />
             </TextBlock.Effect>
         </TextBlock>
+        <!-- A soft shadow on the desk under the buddy: it stays put while the sprite bobs, so it looks grounded. -->
+        <Ellipse x:Name="Shadow" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Bottom" Width="58" Height="10" IsHitTestVisible="False">
+            <Ellipse.Fill>
+                <RadialGradientBrush>
+                    <GradientStop Color="#55000000" Offset="0" />
+                    <GradientStop Color="#00000000" Offset="1" />
+                </RadialGradientBrush>
+            </Ellipse.Fill>
+        </Ellipse>
         <!-- No interpolation keeps pixel art sharp at any size; the bottom margin leaves room for the bob. -->
         <Image x:Name="Sprite" Grid.Row="1"
                Width="96" Height="96" Margin="0,0,0,8"

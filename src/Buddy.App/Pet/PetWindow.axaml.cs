@@ -56,6 +56,9 @@ public partial class PetWindow : Window
         Topmost = pet.AlwaysOnTop;
         Sprite.Width = Sprite.Height = Math.Clamp(pet.DisplaySize, 32, 512);
         Sprite.Margin = new Thickness(0, 0, 0, Sprite.Height / 8);
+        Shadow.Width = Sprite.Width * 0.6;
+        Shadow.Height = Math.Max(6, Sprite.Height / 10);
+        Shadow.Margin = new Thickness(0, 0, 0, Sprite.Height / 8 - Shadow.Height / 2);
         Sprite.RenderTransform = new Avalonia.Media.TransformGroup { Children = { Facing, Bob } };
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Math.Clamp(pet.FrameMilliseconds, 50, 2000)) };
         _timer.Tick += (_, _) =>
@@ -338,7 +341,7 @@ public partial class PetWindow : Window
         Bob.Y = state switch
         {
             PetState.Alert or PetState.Happy => _tick % 2 == 0 ? -2 * step : 0,
-            PetState.Work or PetState.Think => _tick % 2 == 0 ? step : 0,
+            PetState.Work or PetState.Think or PetState.Search or PetState.Route => _tick % 2 == 0 ? step : 0,
             PetState.Error => step,
             _ => 0,
         };

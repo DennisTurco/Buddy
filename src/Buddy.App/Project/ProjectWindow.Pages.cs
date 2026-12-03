@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Buddy.Core.Claude;
@@ -19,7 +20,7 @@ namespace Buddy.App.Project;
 public partial class ProjectWindow
 {
     /// <summary>The built-in generic pages (also in <see cref="Views"/>).</summary>
-    private static readonly HashSet<string> GenericPages = ["week", "costs", "decisions", "glossary", "people", "episodes", "profile", "calls", "registry", "commitments", "prs", "aichanges"];
+    private static readonly HashSet<string> GenericPages = ["week", "flow", "costs", "decisions", "glossary", "people", "episodes", "profile", "calls", "registry", "commitments", "prs", "aichanges"];
 
     private const string PagePrefix = "page:";
     private const string NewPageKey = "page:+";
@@ -113,6 +114,7 @@ public partial class ProjectWindow
             Task<PageContent>? slow = key switch
             {
                 "week" => WeekPageAsync(refresh),
+                "flow" => FlowPageAsync(refresh),
                 "prs" => PullRequestsPageAsync(filter, refresh),
                 _ => null,
             };
@@ -155,6 +157,12 @@ public partial class ProjectWindow
         PageCards.ItemsSource = content.Cards;
         PageCharts.Children.Clear();
         PageCharts.Children.AddRange(content.Charts);
+        if (PageCharts.Parent is StackPanel stack)
+        {
+            // Charts above the header (Costi) or under it (Il mio profilo): moved within the page's column.
+            stack.Children.Remove(PageCharts);
+            stack.Children.Insert(stack.Children.IndexOf(PageHeaderPanel) + (content.ChartsFirst ? 0 : 1), PageCharts);
+        }
         PageEmpty.Text = content.Empty;
         PageEmptyPanel.IsVisible = content.Cards.Count == 0 && content.Empty.Length > 0;
         PageButtons.Children.Clear();
@@ -197,11 +205,16 @@ public partial class ProjectWindow
         {
             var perRow = width > 1250 ? 3 : width > 760 ? 2 : 1;
             Resources["PageCardWidth"] = Math.Floor((width - 4 - perRow * 12) / perRow);
+            var card = Math.Floor((width - 4 - perRow * 12) / perRow);
+            Resources["PageWideWidth"] = perRow >= 2 ? card * 2 + 12 : card;
         }
     }
 
     /// <summary>The target of a person's card on the Persone page: a click opens the edit form, not the note.</summary>
     private const string PersonTarget = "person:";
+
+    /// <summary>The target of a task's card on the Flusso page: a click shows it on the board.</summary>
+    private const string TaskTarget = "flowtask:";
 
     private async void OnPageCardTapped(object? sender, TappedEventArgs e)
     {
@@ -222,6 +235,10 @@ public partial class ProjectWindow
         else if (Path.IsPathRooted(target) && File.Exists(target))
         {
             Shell.Open(target); // a note outside the vault (Episodi.md in the journal)
+        }
+        else if (target.StartsWith(TaskTarget, StringComparison.Ordinal))
+        {
+            OpenTask(target[TaskTarget.Length..]); // the card on the board, selected
         }
         else if (target.StartsWith("http", StringComparison.OrdinalIgnoreCase))
         {
@@ -1355,26 +1372,6 @@ public partial class ProjectWindow
                               + $"**questo mese** {Sum(d => d.Year == today.Year && d.Month == today.Month).ToString("0.00", Italian)} $")
                 .AppendLine();
 
-            header.AppendLine("| Settimana | Spesa | Turni |").AppendLine("|---|---|---|");
-            var first = days.Count == 0 ? today : days.Keys.Min();
-            for (var week = 0; week < 8 && monday.AddDays(-7 * week).AddDays(6) >= first; week++)
-            {
-                var start = monday.AddDays(-7 * week);
-                var inWeek = days.Where(d => d.Key >= start && d.Key < start.AddDays(7)).ToList();
-                var cost = inWeek.Sum(d => d.Value.Cost);
-                header.AppendLine($"| {start.ToString("d MMM", Italian)} | {Bar(cost, 10m)} {cost.ToString("0.00", Italian)} $ | {inWeek.Sum(d => d.Value.Turns)} |");
-            }
-
-            var models = usage.Models.OrderByDescending(m => m.Value.Cost).ToList();
-            if (models.Count > 0)
-            {
-                header.AppendLine().AppendLine("| Modello | Turni | Spesa | Media a turno |").AppendLine("|---|---|---|---|");
-                foreach (var (model, stat) in models)
-                {
-                    header.AppendLine($"| {model} | {stat.Turns} | {stat.Cost.ToString("0.00", Italian)} $ | {(stat.Turns == 0 ? 0 : stat.Cost / stat.Turns).ToString("0.000", Italian)} $ |");
-                }
-            }
-
             AppendTokenSplit(header, usage, today, monday, filter);
             header.AppendLine().AppendLine("*Lo storico per giorno e per modello parte da quando il Buddy ha iniziato a registrarlo.*");
         }
@@ -1409,7 +1406,91 @@ public partial class ProjectWindow
         return new PageContent(
             $"Quanto hai speso con Claude · {tasks.Count} task con il costo segnato, {total.ToString("0.00", Italian)} $ in tutto",
             header.ToString(), cards, [],
-            "Nessun task ha ancora il costo segnato (lo scrive /chiudi nella voce: «costo: 7,22 $»).");
+            "Nessun task ha ancora il costo segnato (lo scrive /chiudi nella voce: «costo: 7,22 $»).")
+        {
+            Charts = _usage is { } shown ? CostCharts(shown, today) : [],
+            ChartsFirst = true,
+        };
+    }
+
+    private static readonly Color CostAccent = Color.Parse("#B99BF5");
+
+    /// <summary>The colour of each part of the tokens, the same in the bar and its legend.</summary>
+    private static Color TokenColor(TokenUse use) => use switch
+    {
+        TokenUse.Context => Color.Parse("#B99BF5"),
+        TokenUse.Task => Color.Parse("#7FD1AE"),
+        TokenUse.VaultRead => Color.Parse("#8AB4F8"),
+        _ => Color.Parse("#F2B544"),
+    };
+
+    /// <summary>
+    /// The Costi page's charts: the last 30 days of spending (with the average and the most expensive day), where this
+    /// week's tokens went (and what to do when the context dominates), and the spending per model.
+    /// </summary>
+    private static List<Control> CostCharts(ClaudeUsage usage, DateOnly today)
+    {
+        var charts = new List<Control>();
+        var days = usage.Days;
+        var month = Enumerable.Range(0, 30).Select(i => today.AddDays(i - 29)).ToList();
+        var costs = month.Select(d => (double)(days.TryGetValue(d, out var stat) ? stat.Cost : 0)).ToList();
+        if (costs.Any(c => c > 0))
+        {
+            var peak = month[costs.IndexOf(costs.Max())];
+            var spent = costs.Sum();
+            var active = costs.Count(c => c > 0);
+            charts.Add(ChartPanels.Panel("Spesa degli ultimi 30 giorni",
+                $"{spent.ToString("0.00", Italian)} $ in {active} giorni con Claude · il più caro: {peak.ToString("dddd d MMMM", Italian)}, "
+                + $"{costs.Max().ToString("0.00", Italian)} $",
+                new ColumnChart
+                {
+                    Labels = month.Select(d => d.Day.ToString(Italian)).ToList(),
+                    Columns = month.Select((d, i) => (IReadOnlyList<ColumnPart>)[new ColumnPart(costs[i], d == today ? CostAccent : Color.FromArgb(200, CostAccent.R, CostAccent.G, CostAccent.B))]).ToList(),
+                    LabelEvery = 5,
+                    ShowTotals = false,
+                    Unit = "$",
+                    Average = active > 0 ? spent / active : null,
+                    Highlight = 29,
+                    Height = 180,
+                }, wide: true));
+        }
+
+        static DateTimeOffset Start(DateOnly day) => new(day.ToDateTime(TimeOnly.MinValue), TimeZoneInfo.Local.GetUtcOffset(day.ToDateTime(TimeOnly.MinValue)));
+        var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
+        var week = usage.SplitSince(Start(monday));
+        var (split, period) = week.Cost > 0 ? (week, "questa settimana") : (usage.SplitSince(DateTimeOffset.MinValue), $"ultime {usage.Requests.Count} richieste");
+        if (split.Cost > 0)
+        {
+            var uses = Enum.GetValues<TokenUse>();
+            var share = uses.ToDictionary(u => u, u => (double)(split[u].Cost / split.Cost));
+            var top = share.MaxBy(s => s.Value);
+            var advice = top.Key == TokenUse.Context && top.Value >= 0.5
+                ? " Conversazioni lunghe e istruzioni grandi la fanno crescere: una conversazione nuova (↺) per ogni lavoro la tiene bassa."
+                : "";
+            var body = new StackPanel { Spacing = 8 };
+            body.Children.Add(ChartPanels.Segments(uses.Select(u => ((double)split[u].Cost, TokenColor(u))).ToList()));
+            charts.Add(ChartPanels.Panel($"Dove vanno i token · {period}",
+                $"{TokenSplit.Label(top.Key)}: {Math.Round(top.Value * 100):0}% della spesa ({split.Cost.ToString("0.00", Italian)} $).{advice}",
+                body,
+                uses.Select(u => ($"{TokenSplit.Label(u)} {Math.Round(share[u] * 100):0}%", TokenColor(u), false))));
+        }
+
+        var models = usage.Models.Where(m => m.Value.Cost > 0).OrderByDescending(m => m.Value.Cost).ToList();
+        if (models.Count > 0)
+        {
+            var max = (double)models.Max(m => m.Value.Cost);
+            charts.Add(ChartPanels.Panel("Spesa per modello",
+                "media a turno: " + string.Join(" · ", models.Select(m => $"{m.Key} {(m.Value.Turns == 0 ? 0 : m.Value.Cost / m.Value.Turns).ToString("0.00", Italian)} $")),
+                new BarChart
+                {
+                    Rows = models.Select(m => new BarRow($"{m.Key} ({m.Value.Turns} turni)", (double)m.Value.Cost)).ToList(),
+                    Max = max,
+                    Color = CostAccent,
+                    Unit = " $",
+                }));
+        }
+
+        return charts;
     }
 
     /// <summary>
@@ -1479,6 +1560,145 @@ public partial class ProjectWindow
     }
 
     // ---- Settimana --------------------------------------------------------------------------------------------
+
+    /// <summary>The closed tasks with their first trace, read once in a while (the timelines read git and the notes).</summary>
+    private (DateTime At, IReadOnlyList<ClosedTask> Tasks)? _flowCache;
+
+    /// <summary>Closed tasks read for the lead time and the estimates: the latest ones, enough for a picture.</summary>
+    private const int FlowClosedTasks = 30;
+
+    private static readonly Color[] AgeColors = [Color.Parse("#7FD1AE"), Color.Parse("#F2B544"), Color.Parse("#FF8A65"), Color.Parse("#E57373")];
+
+    /// <summary>
+    /// "Flusso": how long the open items have been waiting (per column, by age), how long the last closed tasks took
+    /// (working days from their first trace to the closing) and how that compares with their estimates; under the
+    /// charts, the items waiting longest, each opening its card on the board.
+    /// </summary>
+    private async Task<PageContent> FlowPageAsync(bool refresh)
+    {
+        if (_board is not { } board)
+        {
+            return new PageContent("", null, [], [], "La bacheca non è ancora pronta.");
+        }
+
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var charts = new List<Control>();
+
+        // Aging: every open column, its items split by age.
+        var aging = FlowStats.Aging(board, today);
+        var columns = FlowStats.OpenColumns.Where(c => aging.Any(a => a.ColumnKey == c)).ToList();
+        if (columns.Count > 0)
+        {
+            var histogram = FlowStats.AgeHistogram(aging, columns);
+            var oldest = aging[0];
+            charts.Add(ChartPanels.Panel("Da quanto aspettano le voci aperte",
+                $"{aging.Count} voci aperte · la più vecchia: {oldest.Id ?? "«" + Short(oldest.Title) + "»"} in {oldest.ColumnTitle}, da {oldest.Days} giorni",
+                new ColumnChart
+                {
+                    Labels = columns.Select(c => board.Columns.First(b => b.Key == c).Title).ToList(),
+                    Columns = histogram.Select(h => (IReadOnlyList<ColumnPart>)h.Select((n, b) => new ColumnPart(n, AgeColors[b])).ToList()).ToList(),
+                    Height = 190,
+                },
+                FlowStats.AgeBuckets.Select((b, i) => (b.Label, AgeColors[i], false))));
+        }
+
+        // Closed tasks: their first trace from the timeline (board, notes, journal, commits), read in the background.
+        IReadOnlyList<ClosedTask> closed;
+        if (!refresh && _flowCache is { } cached && DateTime.Now - cached.At < TimeSpan.FromMinutes(10))
+        {
+            closed = cached.Tasks;
+        }
+        else
+        {
+            _repo ??= new GitRepo(Microsoft.Extensions.Options.Options.Create(_settings), TimeProvider.System);
+            var repo = _repo;
+            var items = board.Columns.Where(c => c.Key == "fatti").SelectMany(c => c.Items)
+                .Where(i => i.Id is not null && i.Date is not null)
+                .OrderByDescending(i => i.Date).Take(FlowClosedTasks).ToList();
+            closed = await Task.Run(async () =>
+            {
+                var list = new List<ClosedTask>();
+                foreach (var item in items)
+                {
+                    var events = await TaskTimeline.BuildAsync(item.Id!, board, _vault, repo, _settings.Mentor.JournalPath, _settings.ProjectPath);
+                    var start = events.Count > 0 ? events.Min(e => e.Date) : item.Date!.Value;
+                    list.Add(new ClosedTask(item.Id!, item.Title, start < item.Date!.Value ? start : item.Date.Value, item.Date.Value,
+                        FlowStats.EstimateHours(item.Field("stima"))));
+                }
+
+                return (IReadOnlyList<ClosedTask>)list;
+            });
+            _flowCache = (DateTime.Now, closed);
+        }
+
+        if (closed.Count > 0)
+        {
+            var counts = FlowStats.LeadHistogram(closed);
+            var median = FlowStats.Median(closed.Select(t => (double)t.Workdays)) ?? 0;
+            var longest = closed.MaxBy(t => t.Workdays)!;
+            charts.Add(ChartPanels.Panel("Quanto ci mette un task a chiudersi",
+                $"mediana {Format(median)} giorni lavorativi sugli ultimi {closed.Count} chiusi · il più lungo: {longest.Id}, {longest.Workdays} giorni",
+                new ColumnChart
+                {
+                    Labels = FlowStats.LeadBuckets.Select(b => b.Label + " g").ToList(),
+                    Columns = counts.Select(n => (IReadOnlyList<ColumnPart>)[new ColumnPart(n, Color.Parse("#5FBF77"))]).ToList(),
+                    Height = 190,
+                }));
+
+            var estimated = closed.Where(t => t.EstimateHours is > 0).ToList();
+            if (estimated.Count >= 3)
+            {
+                var slope = 1 / FlowStats.HoursPerDay;
+                var overrun = FlowStats.Overrun(estimated) ?? 1;
+                var verdict = overrun switch
+                {
+                    < 0.8 => $"In mediana chiudi prima della stima ({Format(overrun)}×)",
+                    <= 1.25 => $"In mediana le stime tengono ({Format(overrun)}×)",
+                    _ => $"In mediana un task dura {Format(overrun)} volte la stima",
+                };
+                charts.Add(ChartPanels.Panel("Stima contro realtà",
+                    $"{verdict}, su {estimated.Count} task stimati. Conta i giorni lavorativi trascorsi (8 h l'uno): attese e revisioni comprese, non solo le ore di lavoro.",
+                    new ScatterChart
+                    {
+                        Points = estimated.Select(t => new ScatterPoint(t.EstimateHours!.Value, t.Workdays,
+                            t.Workdays * FlowStats.HoursPerDay > t.EstimateHours.Value * 1.25 ? Color.Parse("#E8857A") : Color.Parse("#5FBF77"))).ToList(),
+                        XLabel = "stima (ore)",
+                        YLabel = "giorni lavorativi",
+                        ReferenceSlope = slope,
+                        ReferenceLabel = "come stimato",
+                    },
+                    [("nei tempi", Color.Parse("#5FBF77"), false), ("oltre la stima", Color.Parse("#E8857A"), false), ("come stimato", Color.Parse("#A0A4B8"), true)]));
+            }
+            else
+            {
+                var hint = new TextBlock
+                {
+                    Text = $"Servono almeno 3 task chiusi con la stima: ora {estimated.Count} su {closed.Count}. La stima si scrive nella voce ([stima:: 4h], anche 1g o 30m).",
+                    TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+                };
+                hint.Classes.Add("muted");
+                charts.Add(ChartPanels.Panel("Stima contro realtà", null, hint));
+            }
+        }
+
+        // The items waiting longest, as cards that open on the board.
+        var cards = aging.Take(9).Select(a => new PageCard(
+            a.Id is null ? Short(a.Title, 90) : $"{a.Id} · {Short(a.Title, 80)}", a.ColumnTitle,
+            [new Chip($"⏳ {a.Days} giorni", a.Days > 90 ? ChipKind.Hot : a.Days > 30 ? ChipKind.Warm : ChipKind.Plain)], null,
+            a.Id is null ? a.NotePath : TaskTarget + a.Id, Flow.AccentHex(a.ColumnKey))).ToList();
+        return new PageContent(
+            "Come si muove il lavoro: da quanto aspettano le voci aperte, quanto ci mettono i task a chiudersi, quanto tengono le stime",
+            cards.Count > 0 ? "**Le voci che aspettano da più tempo** (un clic le apre sulla bacheca)" : null, cards,
+            [new PageButton("↻ Aggiorna", "refresh", "Rilegge la cronologia dei task chiusi (bacheca, note, commit)")],
+            "Nessuna voce aperta: la bacheca è vuota.")
+        {
+            Charts = charts,
+            ChartsFirst = true,
+        };
+
+        static string Short(string text, int max = 40) => text.Length > max ? text[..(max - 1)] + "…" : text;
+        static string Format(double value) => value.ToString(value % 1 == 0 ? "0" : "0.0", Italian);
+    }
 
     private async Task<PageContent> WeekPageAsync(bool refresh)
     {
@@ -1574,7 +1794,7 @@ public partial class ProjectWindow
 
             cards.Add(new PageCard(day.ToString("dddd d MMMM", Italian), day == today ? "oggi" : null, chips,
                 body.Length > 0 ? NoteLinks.ToMarkdown(body.ToString()) : (chips.Count == 0 ? "*niente di registrato*" : null), null,
-                day == today ? "#7FD1AE" : "#A0A4B8"));
+                day == today ? "#7FD1AE" : "#A0A4B8") { IsQuiet = chips.Count == 0 && body.Length == 0 && day != today });
             if (chips.Count > 0 || body.Length > 0)
             {
                 week.AppendLine($"### {day.ToString("dddd d MMMM", Italian)}")

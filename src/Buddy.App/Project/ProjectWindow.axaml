@@ -25,6 +25,7 @@
         <x:Double x:Key="EmptyColumnWidth">54</x:Double>
         <!-- Width of a generic page's cards: two or three per row, set by the page's width (FitPageCards). -->
         <x:Double x:Key="PageCardWidth">380</x:Double>
+        <x:Double x:Key="PageWideWidth">772</x:Double>
         <DataTemplate x:Key="ChipTemplate" x:DataType="p:Chip">
             <!-- A leading emoji ("✅ CI #5", "🧪 3/5") is drawn as a line icon, like everywhere else. -->
             <Border Classes="chip" Classes.good="{Binding IsGood}" Classes.warm="{Binding IsWarm}" Classes.hot="{Binding IsHot}"
@@ -61,7 +62,7 @@
                     </DockPanel>
                     <!-- Long titles and notes are cut: the whole text is in the tooltip. -->
                     <TextBlock Classes="title" Text="{Binding Title}" TextWrapping="Wrap" MaxLines="4" TextTrimming="CharacterEllipsis"
-                               FontWeight="SemiBold" Margin="0,3,0,0" ToolTip.Tip="{Binding Title}" ToolTip.ShowDelay="600" />
+                               FontWeight="Medium" LineHeight="18" Margin="0,4,0,0" ToolTip.Tip="{Binding Title}" ToolTip.ShowDelay="600" />
                     <TextBlock Text="{Binding Note}" IsVisible="{Binding HasNote}" TextWrapping="Wrap" MaxLines="2"
                                TextTrimming="CharacterEllipsis" Classes="muted" FontSize="{x:Static app:TextSize.Small}" Margin="0,3,0,0"
                                ToolTip.Tip="{Binding Note}" ToolTip.ShowDelay="600" />
@@ -126,10 +127,14 @@
         <Style Selector="ListBox#Nav ListBoxItem:selected chat|LineIcon">
             <Setter Property="Foreground" Value="{DynamicResource ClaudeAccent}" />
         </Style>
+        <!-- Panels and tiles: a raised surface with a hairline edge and a whisper of shadow. -->
         <Style Selector="Border.panel">
             <Setter Property="Background" Value="{DynamicResource InputBack}" />
-            <Setter Property="CornerRadius" Value="12" />
-            <Setter Property="Padding" Value="14,12" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Hairline}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="Padding" Value="16,14" />
+            <Setter Property="BoxShadow" Value="{DynamicResource Elevation1}" />
         </Style>
 
         <!-- Chips -->
@@ -137,7 +142,7 @@
             <Setter Property="CornerRadius" Value="9" />
             <Setter Property="Padding" Value="7,1" />
             <Setter Property="Margin" Value="0,5,4,0" />
-            <Setter Property="Background" Value="{DynamicResource UserBubble}" />
+            <Setter Property="Background" Value="{DynamicResource Hover}" />
         </Style>
         <!-- Coloured chips as tints: the colour at ~20% behind, the text in the colour (readable on light and dark). -->
         <Style Selector="Border.chip.good">
@@ -177,10 +182,11 @@
 
         <!-- Cards -->
         <Style Selector="Border.card">
-            <Setter Property="Background" Value="{DynamicResource Paper}" />
-            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Background" Value="{DynamicResource Surface}" />
+            <Setter Property="CornerRadius" Value="10" />
             <Setter Property="BorderThickness" Value="3,0,0,0" />
-            <Setter Property="Padding" Value="10,8" />
+            <Setter Property="Padding" Value="11,9" />
+            <Setter Property="BoxShadow" Value="{DynamicResource Elevation1}" />
             <Setter Property="Margin" Value="0,0,0,8" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Transitions">
@@ -192,10 +198,10 @@
             </Setter>
         </Style>
         <Style Selector="Border.card:pointerover">
-            <Setter Property="Background" Value="{DynamicResource UserBubble}" />
+            <Setter Property="Background" Value="{DynamicResource Surface}" />
         </Style>
         <Style Selector="Border.card.selected">
-            <Setter Property="Background" Value="{DynamicResource UserBubble}" />
+            <Setter Property="Background" Value="{DynamicResource Selected}" />
             <Setter Property="BoxShadow" Value="{DynamicResource SelectionRing}" />
         </Style>
         <Style Selector="Border.card.waiting">
@@ -226,9 +232,39 @@
             <Setter Property="Cursor" Value="Hand" />
         </Style>
         <Style Selector="Button.small">
-            <Setter Property="Padding" Value="9,3" />
+            <Setter Property="Padding" Value="10,4" />
             <Setter Property="FontSize" Value="{x:Static app:TextSize.Body}" />
-            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Background" Value="{DynamicResource Surface}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Hairline}" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+        <Style Selector="Button.small:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Hover}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Hairline}" />
+        </Style>
+        <Style Selector="Button.small:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Pressed}" />
+        </Style>
+        <!-- The quiet labels over the parts of a panel (Dettagli, Tag, Con Claude…): small, spaced, a step back. -->
+        <Style Selector="TextBlock.overline">
+            <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+            <Setter Property="FontSize" Value="{x:Static app:TextSize.Caption}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="LetterSpacing" Value="0.6" />
+        </Style>
+        <!-- A card with nothing in it (a day with nothing registered): it keeps its place, a step back. -->
+        <Style Selector="Border.panel.quiet">
+            <Setter Property="Opacity" Value="0.55" />
+            <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
+        </Style>
+        <!-- Boxes inside the side panel (the note, the task sheet): paper with a hairline edge. -->
+        <Style Selector="Border.inset">
+            <Setter Property="Background" Value="{DynamicResource Paper}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Hairline}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="12,10" />
         </Style>
         <!-- Fold / unfold a panel (side bar, notes list): a quiet square icon that lights up under the mouse. -->
         <Style Selector="Button.fold">
@@ -244,7 +280,7 @@
             <Setter Property="Cursor" Value="Hand" />
         </Style>
         <Style Selector="Button.fold:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource UserBubble}" />
+            <Setter Property="Background" Value="{DynamicResource Hover}" />
             <Setter Property="Foreground" Value="{DynamicResource Ink}" />
         </Style>
         <Style Selector="Button.rail">
@@ -260,41 +296,49 @@
             <Setter Property="Cursor" Value="Hand" />
         </Style>
         <Style Selector="Button.rail.current /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource UserBubble}" />
+            <Setter Property="Background" Value="{DynamicResource Selected}" />
         </Style>
         <Style Selector="Button.rail:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource UserBubble}" />
+            <Setter Property="Background" Value="{DynamicResource Hover}" />
         </Style>
         <Style Selector="Button.fold:pressed /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource Frame}" />
+            <Setter Property="Background" Value="{DynamicResource Pressed}" />
         </Style>
         <Style Selector="Button.action">
-            <Setter Property="Padding" Value="10,5" />
+            <Setter Property="Padding" Value="11,5" />
             <Setter Property="Margin" Value="0,0,6,6" />
-            <Setter Property="CornerRadius" Value="7" />
-            <Setter Property="Background" Value="{DynamicResource ClaudeBubble}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource ClaudeAccent}" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Background" Value="{DynamicResource Surface}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Hairline}" />
             <Setter Property="BorderThickness" Value="1" />
+        </Style>
+        <Style Selector="Button.action:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Selected}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ClaudeAccent}" />
         </Style>
         <!-- A page's main action (＋ Nuova …): filled with the accent, the one button the eye finds first. -->
         <Style Selector="Button.primary">
-            <Setter Property="Background" Value="{DynamicResource ClaudeAccent}" />
-            <Setter Property="Foreground" Value="#1F1C2C" />
+            <Setter Property="Background" Value="{DynamicResource AccentGradient}" />
+            <Setter Property="Foreground" Value="{DynamicResource OnAccent}" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
         <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource ClaudeAccent}" />
-            <Setter Property="Foreground" Value="#1F1C2C" />
+            <Setter Property="Background" Value="{DynamicResource AccentGradient}" />
+            <Setter Property="Foreground" Value="{DynamicResource OnAccent}" />
             <Setter Property="Opacity" Value="0.88" />
         </Style>
         <!-- Secondary actions of a tool bar: no fill, only a thin edge, so they step back behind the primary one. -->
         <Style Selector="Button.secondary">
             <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderBrush" Value="{DynamicResource Divider}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Hairline}" />
             <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+        </Style>
+        <Style Selector="Button.primary">
+            <Setter Property="CornerRadius" Value="8" />
         </Style>
         <Style Selector="Button.secondary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource UserBubble}" />
+            <Setter Property="Background" Value="{DynamicResource Hover}" />
         </Style>
         <!-- Deleting: quiet until the mouse is on it, then red. -->
         <Style Selector="Button.danger">
@@ -331,12 +375,26 @@
 
         <Style Selector="Button.tile">
             <Setter Property="Background" Value="{DynamicResource InputBack}" />
-            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Hairline}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="14" />
             <Setter Property="Padding" Value="14,10" />
             <Setter Property="Margin" Value="0,0,10,0" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Top" />
             <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <!-- Every tile the same height and the same frame; one with nothing to open stays, a step quieter. -->
+        <Style Selector="Button.tile:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource InputBack}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ClaudeAccent}" />
+        </Style>
+        <Style Selector="Button.tile:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource InputBack}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Hairline}" />
+            <Setter Property="Opacity" Value="0.75" />
         </Style>
 
         <Style Selector="Border.usage">
@@ -349,7 +407,7 @@
             <Setter Property="Height" Value="5" />
             <Setter Property="CornerRadius" Value="3" />
             <Setter Property="Foreground" Value="{DynamicResource LocalAccent}" />
-            <Setter Property="Background" Value="{DynamicResource UserBubble}" />
+            <Setter Property="Background" Value="{DynamicResource Pressed}" />
         </Style>
         <Style Selector="ProgressBar.limit.warning">
             <Setter Property="Foreground" Value="{DynamicResource Warning}" />
@@ -370,7 +428,7 @@
         </Style>
         <Style Selector="Border.card:pointerover">
             <Setter Property="RenderTransform" Value="translateY(-2px)" />
-            <Setter Property="BoxShadow" Value="0 4 12 0 #33000000" />
+            <Setter Property="BoxShadow" Value="{DynamicResource Elevation2}" />
         </Style>
         <!-- Selected and under the pointer: it keeps its ring. -->
         <Style Selector="Border.card.selected:pointerover">
@@ -379,7 +437,7 @@
 
         <!-- Where a dragged card would land: the column (or Chiudi / Rifiuta) tinted with the accent. -->
         <Style Selector="Border.column">
-            <Setter Property="Background" Value="{DynamicResource InputBack}" />
+            <Setter Property="Background" Value="{DynamicResource Hover}" />
             <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="BorderThickness" Value="2" />
             <Setter Property="Transitions">
@@ -390,7 +448,7 @@
             </Setter>
         </Style>
         <Style Selector="Border.column.droptarget, Border.closezone.droptarget">
-            <Setter Property="Background" Value="{DynamicResource ClaudeBubble}" />
+            <Setter Property="Background" Value="{DynamicResource Selected}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ClaudeAccent}" />
             <Setter Property="BorderThickness" Value="2" />
         </Style>
@@ -481,7 +539,7 @@
         </Style>
         <Style Selector="Button.tagfilter, Button.tagpick">
             <Setter Property="Background" Value="{DynamicResource InputBack}" />
-            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Hairline}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="12" />
             <Setter Property="Padding" Value="10,3" />
@@ -494,7 +552,7 @@
         </Style>
         <Style Selector="Button.tagfilter.on, Button.tagpick.on">
             <Setter Property="BorderBrush" Value="{DynamicResource ClaudeAccent}" />
-            <Setter Property="Background" Value="{DynamicResource UserBubble}" />
+            <Setter Property="Background" Value="{DynamicResource Selected}" />
         </Style>
 
         <!-- Side bar navigation -->
@@ -503,11 +561,33 @@
             <Setter Property="Margin" Value="0,0,0,2" />
             <Setter Property="CornerRadius" Value="8" />
         </Style>
+        <!-- Hover and selection fade in instead of snapping. -->
+        <Style Selector="ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Transitions">
+                <Transitions>
+                    <BrushTransition Property="Background" Duration="0:0:0.12" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Button.small /template/ ContentPresenter#PART_ContentPresenter, Button.action /template/ ContentPresenter#PART_ContentPresenter, Button.secondary /template/ ContentPresenter#PART_ContentPresenter, Button.fold /template/ ContentPresenter#PART_ContentPresenter, Button.rail /template/ ContentPresenter#PART_ContentPresenter, Button.tagfilter /template/ ContentPresenter#PART_ContentPresenter, Button.tagpick /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Transitions">
+                <Transitions>
+                    <BrushTransition Property="Background" Duration="0:0:0.12" />
+                    <BrushTransition Property="BorderBrush" Duration="0:0:0.12" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Hover}" />
+        </Style>
         <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource UserBubble}" />
+            <Setter Property="Background" Value="{DynamicResource Selected}" />
         </Style>
         <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource UserBubble}" />
+            <Setter Property="Background" Value="{DynamicResource Selected}" />
+        </Style>
+        <Style Selector="ListBox#Nav ListBoxItem:selected TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
         <Style Selector="Border.column">
             <Setter Property="Width" Value="{DynamicResource ColumnWidth}" />
@@ -519,7 +599,7 @@
             <Setter Property="Padding" Value="2,0" />
         </Style>
         <Style Selector="Border.week:pointerover">
-            <Setter Property="Background" Value="{DynamicResource UserBubble}" />
+            <Setter Property="Background" Value="{DynamicResource Hover}" />
         </Style>
         <Style Selector="Border.week TextBlock.weekvalue">
             <Setter Property="Opacity" Value="0" />
@@ -541,7 +621,8 @@
 
         <!-- ============ Side bar ============ -->
         <!-- Can be hidden (☰ in the page header, Ctrl+B) to read on the whole width; remembered between runs. -->
-        <Border x:Name="SideBar" Background="{DynamicResource InputBack}" Padding="12,16,12,12">
+        <Border x:Name="SideBar" Background="{DynamicResource InputBack}" Padding="12,16,12,12"
+                BorderBrush="{DynamicResource Hairline}" BorderThickness="0,0,1,0">
             <DockPanel>
                 <DockPanel DockPanel.Dock="Top" Margin="2,0,0,18">
                     <Image x:Name="Mascot" DockPanel.Dock="Left" Width="44" Height="44" Margin="0,0,8,0" VerticalAlignment="Center"
@@ -619,9 +700,10 @@
                         <DataTemplate x:DataType="p:NavItem">
                             <Panel>
                                 <DockPanel IsVisible="{Binding IsPage}">
-                                    <Border DockPanel.Dock="Right" IsVisible="{Binding HasBadge}" CornerRadius="9" Padding="7,0"
-                                            Background="{DynamicResource Paper}" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding Badge}" FontSize="{x:Static app:TextSize.Small}" FontWeight="SemiBold" />
+                                    <Border DockPanel.Dock="Right" IsVisible="{Binding HasBadge}" CornerRadius="9" Padding="7,0" MinWidth="22"
+                                            Background="{DynamicResource Hover}" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Badge}" FontSize="{x:Static app:TextSize.Small}" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                                   Foreground="{DynamicResource Muted}" />
                                     </Border>
                                     <chat:IconLabel Label="{Binding Label}" IconSize="16" Spacing="10" TextElement.FontSize="{x:Static app:TextSize.Base}" />
                                 </DockPanel>
@@ -632,10 +714,9 @@
                                             Background="{DynamicResource Paper}" VerticalAlignment="Center">
                                         <TextBlock Text="{Binding Badge}" FontSize="{x:Static app:TextSize.Caption}" FontWeight="SemiBold" Classes="muted" />
                                     </Border>
-                                    <TextBlock DockPanel.Dock="Left" Text="{Binding Chevron}" Classes="muted" FontSize="{x:Static app:TextSize.Small}"
-                                               Width="14" VerticalAlignment="Center" />
-                                    <TextBlock Text="{Binding Label}" Classes="muted" FontSize="{x:Static app:TextSize.Small}" FontWeight="SemiBold"
-                                               VerticalAlignment="Center" />
+                                    <TextBlock DockPanel.Dock="Left" Text="{Binding Chevron}" Classes="muted" FontSize="{x:Static app:TextSize.Caption}"
+                                               Width="14" VerticalAlignment="Center" Opacity="0.7" />
+                                    <TextBlock Text="{Binding Label}" Classes="overline" VerticalAlignment="Center" />
                                 </DockPanel>
                             </Panel>
                         </DataTemplate>
@@ -645,7 +726,8 @@
         </Border>
 
         <!-- The side bar folded: a narrow strip with one icon per page (name and number in the tooltip). -->
-        <Border x:Name="SideRail" IsVisible="False" Background="{DynamicResource InputBack}" Padding="6,16,6,12">
+        <Border x:Name="SideRail" IsVisible="False" Background="{DynamicResource InputBack}" Padding="6,16,6,12"
+                BorderBrush="{DynamicResource Hairline}" BorderThickness="0,0,1,0">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <ItemsControl x:Name="SideRailList">
                     <ItemsControl.ItemTemplate>
@@ -666,6 +748,8 @@
         </Border>
 
         <!-- ============ Content ============ -->
+        <!-- A faint glow of the accent at the top of the page, fading into the paper behind the title. -->
+        <Border Grid.Column="1" Height="180" VerticalAlignment="Top" Background="{DynamicResource AccentGlow}" IsHitTestVisible="False" />
         <DockPanel Grid.Column="1" Margin="22,16,22,16">
             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
                 <Button x:Name="SideBarToggle" DockPanel.Dock="Left" Classes="fold" Margin="-8,0,8,0"
@@ -972,7 +1056,7 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="p:ColumnView">
-                            <Border Classes="column" Classes.empty="{Binding IsEmpty}" CornerRadius="12" Padding="8" Margin="0,0,10,0"
+                            <Border Classes="column" Classes.empty="{Binding IsEmpty}" CornerRadius="14" Padding="8" Margin="0,0,12,0"
                                     DragDrop.AllowDrop="True">
                                 <Panel>
                                 <!-- An empty column is a narrow strip (count, ＋, title down the side): the others get its room.
@@ -1044,7 +1128,7 @@
                 </ScrollViewer>
                 <!-- After a card is dragged: what moved and "Annulla" (also Ctrl+Z), for a few seconds. -->
                 <Border x:Name="UndoToast" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,14" Padding="14,8,8,8"
-                        CornerRadius="10" Background="{DynamicResource Frame}" BoxShadow="0 4 16 0 #50000000" IsVisible="False">
+                        CornerRadius="10" Background="{DynamicResource Frame}" BoxShadow="{DynamicResource Elevation3}" IsVisible="False">
                     <StackPanel Orientation="Horizontal" Spacing="12">
                         <TextBlock x:Name="UndoText" VerticalAlignment="Center" Foreground="{DynamicResource Paper}" FontSize="{x:Static app:TextSize.Body}" />
                         <Button Classes="small" Click="OnUndoMoveClick" ToolTip.Tip="Rimette la voce dov'era (Ctrl+Z)">
@@ -1063,9 +1147,20 @@
                                 <chat:IconLabel Classes="section" Label="✅ Fatti" Margin="0" />
                                 <TextBlock x:Name="DoneSummary" Classes="muted" FontSize="{x:Static app:TextSize.Body}" />
                             </StackPanel>
-                            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-                                <ItemsControl x:Name="DoneList" ItemTemplate="{StaticResource CardTemplate}" />
-                            </ScrollViewer>
+                            <Panel>
+                                <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                                    <ItemsControl x:Name="DoneList" ItemTemplate="{StaticResource CardTemplate}" />
+                                </ScrollViewer>
+                                <!-- Nothing yet: an icon and a line in the middle of the panel instead of a blank space. -->
+                                <StackPanel IsVisible="{Binding !#DoneList.ItemCount}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                            Spacing="10" MaxWidth="260" Margin="0,0,0,40">
+                                    <Border Width="48" Height="48" CornerRadius="24" Background="{DynamicResource Hover}" HorizontalAlignment="Center">
+                                        <chat:LineIcon Data="{StaticResource IconCheck}" Size="22" Foreground="{DynamicResource Muted}"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock Text="Qui arrivano i task chiusi: per ora nessuno." Classes="empty" TextAlignment="Center" />
+                                </StackPanel>
+                            </Panel>
                         </DockPanel>
                     </Border>
                     <Border Grid.Column="2" Classes="panel">
@@ -1074,9 +1169,20 @@
                                 <chat:IconLabel Classes="section" Label="🚫 Rifiutati" Margin="0" />
                                 <TextBlock x:Name="RejectedSummary" Classes="muted" FontSize="{x:Static app:TextSize.Body}" />
                             </StackPanel>
-                            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-                                <ItemsControl x:Name="RejectedList" ItemTemplate="{StaticResource CardTemplate}" />
-                            </ScrollViewer>
+                            <Panel>
+                                <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                                    <ItemsControl x:Name="RejectedList" ItemTemplate="{StaticResource CardTemplate}" />
+                                </ScrollViewer>
+                                <!-- Nothing yet: an icon and a line in the middle of the panel instead of a blank space. -->
+                                <StackPanel IsVisible="{Binding !#RejectedList.ItemCount}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                            Spacing="10" MaxWidth="260" Margin="0,0,0,40">
+                                    <Border Width="48" Height="48" CornerRadius="24" Background="{DynamicResource Hover}" HorizontalAlignment="Center">
+                                        <chat:LineIcon Data="{StaticResource IconInbox}" Size="22" Foreground="{DynamicResource Muted}"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock Text="Nessuna idea scartata: quando ne rifiuti una, finisce qui e Claude non la ripropone." Classes="empty" TextAlignment="Center" />
+                                </StackPanel>
+                            </Panel>
                         </DockPanel>
                     </Border>
                 </Grid>
@@ -1091,8 +1197,11 @@
                                         <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                         <ProgressBar Classes="limit" Classes.done="{Binding IsComplete}" Value="{Binding Percent}" Margin="0,6,0,4" />
                                         <DockPanel>
-                                            <TextBlock DockPanel.Dock="Right" Text="{Binding Updated}" Classes="muted" FontSize="{x:Static app:TextSize.Caption}" />
-                                            <TextBlock Text="{Binding Progress}" FontSize="{x:Static app:TextSize.Small}" Classes="muted" />
+                                            <!-- The date gives way first: the progress keeps its words, the date is cut with "…". -->
+                                            <TextBlock DockPanel.Dock="Left" Text="{Binding Progress}" FontSize="{x:Static app:TextSize.Small}" Classes="muted" />
+                                            <TextBlock Text="{Binding Updated}" Classes="muted" FontSize="{x:Static app:TextSize.Caption}"
+                                                       HorizontalAlignment="Right" TextAlignment="Right" TextTrimming="CharacterEllipsis" Margin="8,0,0,0"
+                                                       VerticalAlignment="Center" ToolTip.Tip="{Binding Updated}" />
                                         </DockPanel>
                                     </StackPanel>
                                 </DataTemplate>
@@ -1342,7 +1451,7 @@
                                         <!-- Lines no wider than a comfortable read, however wide the window. -->
                                         <chat:MarkdownView x:Name="NoteViewer" MaxWidth="900" HorizontalAlignment="Left" Loaded="OnMarkdownLoaded" />
                                         <StackPanel x:Name="BacklinksPanel" Margin="0,22,0,0" IsVisible="False">
-                                            <Border Height="1" Background="{DynamicResource UserBubble}" Margin="0,0,0,10" />
+                                            <Border Height="1" Background="{DynamicResource Hairline}" Margin="0,0,0,10" />
                                             <TextBlock Text="🔗 Citata in" Classes="muted" FontSize="{x:Static app:TextSize.Body}" FontWeight="SemiBold" Margin="0,0,0,6" />
                                             <ItemsControl x:Name="Backlinks">
                                                 <ItemsControl.ItemsPanel>
@@ -1394,7 +1503,7 @@
                                                  FontFamily="{StaticResource MonoFont}" FontSize="{x:Static app:TextSize.Body}"
                                                  ScrollViewer.VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" />
                                         <Border x:Name="NotePreviewPanel" Grid.Column="2" Classes="panel" Padding="12,8"
-                                                BorderBrush="{DynamicResource UserBubble}" BorderThickness="1" CornerRadius="8">
+                                                BorderBrush="{DynamicResource Hairline}" BorderThickness="1" CornerRadius="8">
                                             <ScrollViewer x:Name="NotePreviewScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                                 <chat:MarkdownView x:Name="NotePreview" Loaded="OnMarkdownLoaded" />
                                             </ScrollViewer>
@@ -1495,7 +1604,7 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="p:PageCard">
-                                        <Border Classes="panel" Width="{DynamicResource PageCardWidth}" Margin="0,0,12,12" BorderBrush="{Binding AccentBrush}"
+                                        <Border Classes="panel" Classes.quiet="{Binding IsQuiet}" Width="{DynamicResource PageCardWidth}" Margin="0,0,12,12" BorderBrush="{Binding AccentBrush}"
                                                 BorderThickness="3,0,0,0" Cursor="Hand" Tapped="OnPageCardTapped"
                                                 ToolTip.Tip="{Binding Target}">
                                             <StackPanel>
@@ -1537,7 +1646,7 @@
                 <!-- Ctrl+K: one box for everything (notes, cards, pages, saved conversations, chat commands). -->
                 <Border x:Name="Palette" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,30,0,0" Width="620" Padding="10"
                         CornerRadius="12" Background="{DynamicResource InputBack}" BorderBrush="{DynamicResource ClaudeAccent}"
-                        BorderThickness="1" IsVisible="False" ZIndex="10" BoxShadow="0 8 30 0 #50000000">
+                        BorderThickness="1" IsVisible="False" ZIndex="10" BoxShadow="{DynamicResource Elevation3}">
                     <StackPanel>
                         <TextBox x:Name="PaletteBox" PlaceholderText="Cerca note, task, pagine, conversazioni, comandi…  (↑/↓, Invio, Esc)" FontSize="{x:Static app:TextSize.Base}" />
                         <ListBox x:Name="PaletteList" Margin="0,8,0,0" MaxHeight="420" Background="Transparent">
@@ -1560,7 +1669,7 @@
                 <!-- Find in the page (Ctrl+F on a note or a checklist): Enter / ↓ next, Shift+Enter / ↑ previous, Esc closes. -->
                 <Border x:Name="PageFindBar" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,24,0" Padding="8,4"
                         CornerRadius="8" Background="{DynamicResource InputBack}" BorderBrush="{DynamicResource ClaudeAccent}"
-                        BorderThickness="1" IsVisible="False" ZIndex="5" BoxShadow="0 2 8 0 #30000000">
+                        BorderThickness="1" IsVisible="False" ZIndex="5" BoxShadow="{DynamicResource Elevation2}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBox x:Name="PageFindBox" Width="220" PlaceholderText="Cerca nella nota…" VerticalAlignment="Center" />
                         <TextBlock x:Name="PageFindCount" MinWidth="40" VerticalAlignment="Center" Classes="muted" FontSize="{x:Static app:TextSize.Body}" />
@@ -1580,7 +1689,7 @@
 
         <!-- ============ Detail panel ============ -->
         <Border x:Name="Detail" Grid.Column="2" Width="400" IsVisible="False" Background="{DynamicResource InputBack}"
-                BorderBrush="{DynamicResource UserBubble}" BorderThickness="1,0,0,0">
+                BorderBrush="{DynamicResource Hairline}" BorderThickness="1,0,0,0">
             <DockPanel Margin="20,16,20,16" x:DataType="p:CardView">
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
                     <Button DockPanel.Dock="Right" Classes="link" FontSize="{x:Static app:TextSize.Heading}" Click="OnCloseDetailClick" ToolTip.Tip="Chiudi (Esc)">
@@ -1610,7 +1719,7 @@
                             <TextBlock Text="{Binding Id}" IsVisible="{Binding HasId}" Classes="id" FontSize="{x:Static app:TextSize.Base}" Foreground="{Binding Accent}" />
                         </DockPanel>
                         <SelectableTextBlock Text="{Binding Title}" FontSize="{x:Static app:TextSize.Title}" FontWeight="Bold" TextWrapping="Wrap" Margin="0,4,0,0" />
-                        <Border IsVisible="{Binding HasNote}" Margin="0,10,0,0" Padding="10,8" CornerRadius="8" Background="{DynamicResource Paper}">
+                        <Border Classes="inset" IsVisible="{Binding HasNote}" Margin="0,12,0,0">
                             <chat:MarkdownView Markdown="{Binding NoteMarkdown}" Loaded="OnMarkdownLoaded" />
                         </Border>
                         <ItemsControl ItemsSource="{Binding Chips}" IsVisible="{Binding HasChips}" Margin="0,6,0,0" ItemTemplate="{StaticResource ChipTemplate}">
@@ -1621,7 +1730,7 @@
                             </ItemsControl.ItemsPanel>
                         </ItemsControl>
                         <StackPanel IsVisible="{Binding HasDetails}" Margin="0,14,0,0">
-                            <TextBlock Text="Dettagli" Classes="muted" FontSize="{x:Static app:TextSize.Small}" FontWeight="SemiBold" Margin="0,0,0,2" />
+                            <TextBlock Text="DETTAGLI" Classes="overline" Margin="0,0,0,2" />
                             <chat:MarkdownView Markdown="{Binding DetailsMarkdown}" Loaded="OnMarkdownLoaded" />
                         </StackPanel>
 
@@ -1635,9 +1744,9 @@
                                         <chat:IconLabel Label="✏ Modifica" />
                                     </Button>
                                 </StackPanel>
-                                <TextBlock x:Name="SheetTitle" Classes="muted" FontSize="{x:Static app:TextSize.Small}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                <TextBlock x:Name="SheetTitle" Classes="overline" VerticalAlignment="Center" />
                             </DockPanel>
-                            <Border x:Name="SheetRead" Padding="10,8" CornerRadius="8" Background="{DynamicResource Paper}">
+                            <Border x:Name="SheetRead" Classes="inset">
                                 <chat:MarkdownView x:Name="SheetView" Loaded="OnMarkdownLoaded" />
                             </Border>
                             <TextBlock x:Name="SheetEmpty" Classes="muted" FontSize="{x:Static app:TextSize.Body}" TextWrapping="Wrap" />
@@ -1654,7 +1763,7 @@
 
                         <!-- The life of the task: board, notes, journal and commits, in order. -->
                         <StackPanel x:Name="TimelinePanel" Margin="0,16,0,0" IsVisible="False">
-                            <TextBlock Text="🕒 Cronologia" Classes="muted" FontSize="{x:Static app:TextSize.Small}" FontWeight="SemiBold" Margin="0,0,0,6" />
+                            <TextBlock Text="CRONOLOGIA" Classes="overline" Margin="0,0,0,6" />
                             <TextBlock x:Name="EstimateText" TextWrapping="Wrap" FontSize="{x:Static app:TextSize.Body}" Margin="0,0,0,6" IsVisible="False"
                                        ToolTip.Tip="Quanto avevi stimato, quanto è durato davvero e quanto è costato" />
                             <ItemsControl x:Name="TimelineList">
@@ -1671,7 +1780,7 @@
                         </StackPanel>
 
                         <StackPanel x:Name="TagPanel" Margin="0,18,0,0">
-                            <TextBlock Text="Tag" Classes="muted" FontSize="{x:Static app:TextSize.Small}" FontWeight="SemiBold" Margin="0,0,0,6" />
+                            <TextBlock Text="TAG" Classes="overline" Margin="0,0,0,6" />
                             <WrapPanel>
                                 <ItemsControl x:Name="DetailTags">
                                     <ItemsControl.ItemsPanel>
@@ -1699,7 +1808,7 @@
                         </StackPanel>
 
                         <StackPanel x:Name="ClaudeActionsPanel" Margin="0,18,0,0">
-                            <TextBlock Text="Con Claude" Classes="muted" FontSize="{x:Static app:TextSize.Small}" FontWeight="SemiBold" Margin="0,0,0,6" />
+                            <TextBlock Text="CON CLAUDE" Classes="overline" Margin="0,0,0,6" />
                             <ItemsControl x:Name="ClaudeActions">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
@@ -1716,7 +1825,7 @@
                             </ItemsControl>
                         </StackPanel>
 
-                        <TextBlock Text="Voce" Classes="muted" FontSize="{x:Static app:TextSize.Small}" FontWeight="SemiBold" Margin="0,14,0,6" />
+                        <TextBlock Text="VOCE" Classes="overline" Margin="0,14,0,6" />
                         <WrapPanel>
                             <Button Classes="small" Click="OnEditCardClick" Margin="0,0,6,6">
                                 <chat:IconLabel Label="✏ Modifica" />
@@ -1732,7 +1841,7 @@
                                     ToolTip.Tip="Scrive [chi:: nome] nella voce: la persona da cui dipende o da sentire. Il Buddy te la ricorda, con i consigli della pagina Persone">
                                 <chat:IconLabel Label="👤 Chi…" />
                             </Button>
-                            <Button Classes="small" Click="OnDeleteCardClick" Margin="0,0,6,6">
+                            <Button Classes="small danger" Click="OnDeleteCardClick" Margin="0,0,6,6">
                                 <chat:IconLabel Label="🗑 Elimina" />
                             </Button>
                         </WrapPanel>
@@ -1745,7 +1854,7 @@
         <!-- The buddy's chat: the same ChatView as the bubble, on the same conversation (messages, side chat ☕, state). -->
         <!-- Its left edge drags to make it wider or narrower (the width is remembered); ⤢ widens it to most of the window. -->
         <Border x:Name="ChatPanel" Grid.Column="3" Width="420" IsVisible="False" Background="{DynamicResource Paper}"
-                BorderBrush="{DynamicResource UserBubble}" BorderThickness="1,0,0,0">
+                BorderBrush="{DynamicResource Hairline}" BorderThickness="1,0,0,0">
             <Panel>
                 <chat:ChatView x:Name="Chat" Margin="12,14,12,10">
                     <chat:ChatView.HeaderButtons>
@@ -1766,7 +1875,7 @@
         </Border>
         <!-- Short confirmations of quick actions (ShowToast): over everything, bottom right. -->
         <Border x:Name="InfoToast" Grid.ColumnSpan="4" ZIndex="20" VerticalAlignment="Bottom" HorizontalAlignment="Right"
-                Margin="0,0,20,18" Padding="12,7" CornerRadius="10" Background="{DynamicResource Frame}" BoxShadow="0 4 16 0 #50000000">
+                Margin="0,0,20,18" Padding="12,7" CornerRadius="10" Background="{DynamicResource Frame}" BoxShadow="{DynamicResource Elevation3}">
             <chat:IconLabel x:Name="InfoToastLabel" IconSize="13" TextElement.Foreground="{DynamicResource Paper}"
                             TextElement.FontSize="{x:Static app:TextSize.Body}" />
         </Border>

@@ -281,6 +281,21 @@ public partial class BubbleWindow : Window
 
     private void OnCloseClick(object? sender, RoutedEventArgs e) => Hide();
 
+    /// <summary>Raised by the board button in the header: the app opens (or brings forward) the project board.</summary>
+    public event EventHandler? ProjectBoardRequested;
+
+    /// <summary>The board takes over: the bubble steps aside (the board shows the same chat on its right).</summary>
+    private void OnBoardClick(object? sender, RoutedEventArgs e)
+    {
+        ProjectBoardRequested?.Invoke(this, EventArgs.Empty);
+        if (_maximized)
+        {
+            SetMaximized(false);
+        }
+
+        Hide();
+    }
+
     protected override void OnClosing(WindowClosingEventArgs e)
     {
         // Closing only hides the bubble: the conversation lives as long as the pet (unless the app is exiting).

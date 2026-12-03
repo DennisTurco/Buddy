@@ -58,7 +58,7 @@ public partial class ProjectWindow
 
         var howDone = heading == TaskSheet.HowDone;
         SheetPanel.IsVisible = true;
-        SheetTitle.Text = howDone ? "🧭 Come è stato fatto" : "📋 Cosa manca";
+        SheetTitle.Text = howDone ? "COME È STATO FATTO" : "COSA MANCA";
         SheetView.Markdown = text;
         SheetRead.IsVisible = text.Length > 0 && _sheetEdit is null;
         SheetEmpty.IsVisible = text.Length == 0 && _sheetEdit is null;

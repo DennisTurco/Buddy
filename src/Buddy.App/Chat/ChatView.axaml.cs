@@ -351,6 +351,7 @@ public partial class ChatView : UserControl
     {
         var answering = _conversation.IsAnswering;
         WorkingStrip.IsVisible = answering;
+        ModeDot.Classes.Set("busy", answering);
         if (!answering)
         {
             _workingTimer.Stop();
@@ -1414,6 +1415,37 @@ public partial class ChatView : UserControl
     /// A message's links of the buddy's own: "buddy:riapri/ID" (a saved conversation found by the search) reopens it.
     /// Everything else opens as before.
     /// </summary>
+    /// <summary>A source chip: the note opens (a saved conversation reopens in the chat).</summary>
+    private void OnSourceChipClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Control { DataContext: SourceChip chip })
+        {
+            return;
+        }
+
+        if (chip.Link.StartsWith(Buddy.Core.Context.SearchSources.ConversationLinkPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            ScrollToEnd(force: true);
+            _ = _conversation.SendAsync("/riapri " + chip.Link[Buddy.Core.Context.SearchSources.ConversationLinkPrefix.Length..]);
+        }
+        else if (!chip.Link.StartsWith("note:", StringComparison.OrdinalIgnoreCase) && !chip.Link.StartsWith("task:", StringComparison.OrdinalIgnoreCase))
+        {
+            Shell.Open(chip.Link);
+        }
+    }
+
+    /// <summary>✕ on a source chip: that note had nothing to do with the answer.</summary>
+    private async void OnSourceChipVoteClick(object? sender, RoutedEventArgs e)
+    {
+        // Sent as is, not as one of the answer's actions: its 👍 / 👎 and the other chips stay votable.
+        if (sender is Control { DataContext: SourceChip { VoteCommand: { } command } } control)
+        {
+            control.IsEnabled = false;
+            control.Opacity = 0.3;
+            await _conversation.SendAsync(command);
+        }
+    }
+
     private void OnMessageMarkdownLoaded(object? sender, RoutedEventArgs e)
     {
         if (sender is MarkdownView view && view.LinkHandler is null)

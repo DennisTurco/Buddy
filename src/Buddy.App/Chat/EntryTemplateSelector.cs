@@ -26,11 +26,18 @@ public sealed class EntryTemplateSelector : IDataTemplate
         var day = new TextBlock
         {
             Classes = { "day" },
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-            [!Avalonia.Visual.IsVisibleProperty] = new Avalonia.Data.Binding(nameof(ChatEntry.StartsDay)),
             [!TextBlock.TextProperty] = new Avalonia.Data.Binding(nameof(ChatEntry.Timestamp)) { Converter = DayLabel.Instance },
         };
-        return new StackPanel { Children = { day, content } };
+
+        // The day as a small pill in the middle of the thread (styled as Border.daypill in the chat).
+        var pill = new Border
+        {
+            Classes = { "daypill" },
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            Child = day,
+            [!Avalonia.Visual.IsVisibleProperty] = new Avalonia.Data.Binding(nameof(ChatEntry.StartsDay)),
+        };
+        return new StackPanel { Children = { pill, content } };
     }
 
     public bool Match(object? data) => data is ChatEntry;
@@ -93,7 +100,7 @@ public sealed class SpeakerIs : IValueConverter
 public sealed class HideQuickReplies : IValueConverter
 {
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        value is string text ? Buddy.Core.Chat.QuickReplies.Hide(text) : value;
+        value is string text ? Buddy.Core.Chat.SourceChip.HideLine(Buddy.Core.Chat.QuickReplies.Hide(text)) : value;
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
         throw new NotSupportedException();

@@ -93,6 +93,83 @@ public class ToolActivityUiTests
         bubble.Close();
     }
 
+    /// <summary>
+    /// While a model answers, the mode dot breathes and a line of the accent sweeps the working strip: their animations
+    /// must run (an animation Avalonia cannot play throws when the style applies, and that would take the chat down).
+    /// </summary>
+    [AvaloniaTest]
+    public async Task The_working_animations_run_while_a_model_answers()
+    {
+        var settings = new BuddySettings
+        {
+            ProjectPath = Path.Combine(_root, "vault"),
+            Ollama = { BaseUrl = "http://127.0.0.1:1" },
+            Voice = { Enabled = false },
+        };
+        var options = Options.Create(settings);
+        var vault = new VaultIndex(options);
+        var repo = new GitRepo(options, TimeProvider.System);
+        var conversation = new Conversation(new LocalAssistant(new OllamaClient(new HttpClient(), options),
+                new ContextBuilder(vault, options, TimeProvider.System), options),
+            new ClaudeAuth(options), new AssistantCommands(vault, repo, options), repo, options);
+        var bubble = new BubbleWindow(conversation, options);
+        bubble.Show();
+        await SettleAsync();
+
+        var dot = bubble.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Ellipse>().Single(e => e.Name == "ModeDot");
+        var strip = bubble.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "WorkingStrip");
+        dot.Classes.Add("busy");
+        strip.IsVisible = true;
+        await SettleAsync(600);
+
+        var sheen = strip.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "WorkingSheen");
+        Assert.That(sheen.IsVisible, Is.True);
+        var before = sheen.RenderTransform?.Value.M31;
+        await SettleAsync(300);
+        Assert.That(sheen.RenderTransform?.Value.M31, Is.Not.EqualTo(before), "the line sweeps");
+        Assert.That(dot.Opacity, Is.LessThan(1).And.GreaterThan(0.3), "the dot is breathing");
+        bubble.Close();
+    }
+
+    /// <summary>A new message fades in and rises a few pixels into place: the rise must move, not only the fade.</summary>
+    [AvaloniaTest]
+    public async Task A_new_message_rises_into_place()
+    {
+        var settings = new BuddySettings
+        {
+            ProjectPath = Path.Combine(_root, "vault"),
+            Ollama = { BaseUrl = "http://127.0.0.1:1" },
+            Voice = { Enabled = false },
+        };
+        var options = Options.Create(settings);
+        var vault = new VaultIndex(options);
+        var repo = new GitRepo(options, TimeProvider.System);
+        var conversation = new Conversation(new LocalAssistant(new OllamaClient(new HttpClient(), options),
+                new ContextBuilder(vault, options, TimeProvider.System), options),
+            new ClaudeAuth(options), new AssistantCommands(vault, repo, options), repo, options);
+        var bubble = new BubbleWindow(conversation, options);
+        bubble.Show();
+        await SettleAsync();
+
+        conversation.Entries.Add(new ChatEntry(Speaker.User, "ciao"));
+        conversation.Entries.Add(new ChatEntry(Speaker.Local, "ciao a te"));
+        Dispatcher.UIThread.RunJobs();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        await Task.Delay(40);
+        Dispatcher.UIThread.RunJobs();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+
+        var user = bubble.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("user"));
+        var reply = bubble.GetVisualDescendants().OfType<DockPanel>().Single(d => d.Classes.Contains("message"));
+        Assert.That(user.RenderTransform?.Value.M32, Is.GreaterThan(0), "the user's message starts a little lower");
+        Assert.That(reply.RenderTransform?.Value.M32, Is.GreaterThan(0), "so does the answer");
+
+        await SettleAsync(500);
+        Assert.That(user.RenderTransform?.Value.M32, Is.EqualTo(0).Within(0.01), "and lands in place");
+        Assert.That(reply.RenderTransform?.Value.M32, Is.EqualTo(0).Within(0.01));
+        bubble.Close();
+    }
+
     private static async Task SettleAsync(int milliseconds = 300)
     {
         var until = DateTime.UtcNow.AddMilliseconds(milliseconds);

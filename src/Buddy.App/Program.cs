@@ -42,5 +42,9 @@ internal static class Program
             // Avalonia's own IBus client (X11) swallows the dead keys of layouts like US International and never
             // returns the composed character: ' and ` typed nothing. Without it, X composes é, à, ' by itself.
             .With(new X11PlatformOptions { EnableIme = false })
+            // Inter, built in: on Linux and macOS "Segoe UI" is missing and the system fallback is a generic sans;
+            // Windows keeps its own Segoe UI (see Appearance.UiFont).
+            .WithInterFont()
+            .With(new Avalonia.Media.FontManagerOptions { DefaultFamilyName = OperatingSystem.IsWindows() ? null : Appearance.Inter })
             .LogToTrace();
 }

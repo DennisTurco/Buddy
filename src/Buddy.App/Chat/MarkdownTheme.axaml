@@ -17,7 +17,14 @@
     </Style>
     <!-- Headings inside a note: more space above than below, so each belongs to the text it introduces. -->
     <Style Selector="ctxt|CTextBlock.Heading1, ctxt|CTextBlock.Heading2, ctxt|CTextBlock.Heading3">
-        <Setter Property="Margin" Value="0,14,0,4" />
+        <Setter Property="Margin" Value="0,16,0,6" />
+    </Style>
+    <!-- Headings in a clear weight (the viewer's default is light): bold for the page title, semibold below it. -->
+    <Style Selector="ctxt|CTextBlock.Heading1">
+        <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="ctxt|CTextBlock.Heading2, ctxt|CTextBlock.Heading3, ctxt|CTextBlock.Heading4, ctxt|CTextBlock.Heading5, ctxt|CTextBlock.Heading6">
+        <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="ctxt|CTextBlock.Heading4, ctxt|CTextBlock.Heading5, ctxt|CTextBlock.Heading6">
         <Setter Property="Margin" Value="0,10,0,2" />
@@ -69,28 +76,38 @@
     <!-- Code blocks -->
     <Style Selector="Border.CodeBlock">
         <Setter Property="Background" Value="{DynamicResource CodeBack}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Muted}" />
-        <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="CornerRadius" Value="6" />
-        <Setter Property="Padding" Value="8,6" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Divider}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Padding" Value="10,8" />
     </Style>
     <Style Selector="TextBlock.CodeBlock">
         <Setter Property="Foreground" Value="{DynamicResource Ink}" />
         <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
     </Style>
 
-    <!-- Tables -->
+    <!-- Tables: a rounded frame, rows split by hairlines only (no grid), a quiet header. -->
     <Style Selector="Border.Table">
-        <Setter Property="BorderBrush" Value="{DynamicResource Muted}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Hairline}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="ClipToBounds" Value="True" />
+        <Setter Property="Margin" Value="0,6" />
     </Style>
     <Style Selector="Grid.Table > Border">
-        <Setter Property="BorderBrush" Value="{DynamicResource Muted}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Divider}" />
+        <Setter Property="BorderThickness" Value="0,1,0,0" />
+        <Setter Property="Padding" Value="10,5" />
+    </Style>
+    <Style Selector="Grid.Table > Border.TableHeader">
+        <Setter Property="BorderThickness" Value="0" />
     </Style>
     <Style Selector="Border.TableHeader">
-        <Setter Property="Background" Value="{DynamicResource CodeBack}" />
+        <Setter Property="Background" Value="{DynamicResource Hover}" />
     </Style>
     <Style Selector="Border.TableHeader ctxt|CTextBlock">
         <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource Muted}" />
     </Style>
     <Style Selector="Border.EvenTableRow">
         <Setter Property="Background" Value="Transparent" />
@@ -106,8 +123,8 @@
         <Setter Property="Background" Value="{DynamicResource Paper}" />
         <Setter Property="BorderBrush" Value="{DynamicResource ClaudeAccent}" />
         <Setter Property="BorderThickness" Value="3,0,0,0" />
-        <Setter Property="CornerRadius" Value="6" />
-        <Setter Property="Padding" Value="10,6" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Padding" Value="12,8" />
         <Setter Property="Margin" Value="0,4" />
     </Style>
     <Style Selector="Border.Blockquote ctxt|CTextBlock">

@@ -187,11 +187,12 @@ public sealed class SemanticIndex
             }
         }
 
-        return fused
+        var ranked = fused
             .Select(f => (Chunk: chunks[f.Key], Score: f.Value * Boost(chunks[f.Key], now, taskId, votes)))
             .OrderByDescending(x => x.Score)
             .DistinctBy(x => x.Chunk.Hash)
-            .Take(max)
+            .ToList();
+        return Diverse(ranked, max)
             .Select(x => new SemanticHit(x.Chunk.Path, x.Chunk.Heading, x.Chunk.Text, x.Score)
             {
                 Kind = x.Chunk.Kind,
@@ -199,6 +200,43 @@ public sealed class SemanticIndex
                 SourceTitle = x.Chunk.Title,
             })
             .ToList();
+    }
+
+    /// <summary>Most pieces of one note among the results: the others leave room for other notes.</summary>
+    internal const int MaxPerNote = 2;
+
+    /// <summary>Pieces at least this close (cosine) say the same thing: only the best of them is kept.</summary>
+    internal const double NearDuplicate = 0.95;
+
+    /// <summary>
+    /// The best <paramref name="max"/> pieces, but varied (a simple form of Maximal Marginal Relevance): at most
+    /// <see cref="MaxPerNote"/> from one note, and no piece that repeats one already taken (the same text copied in two
+    /// notes, a conversation that quotes a note). Skipped pieces come back only when nothing else is left.
+    /// </summary>
+    private List<(Chunk Chunk, double Score)> Diverse(List<(Chunk Chunk, double Score)> ranked, int max)
+    {
+        var taken = new List<(Chunk Chunk, double Score)>();
+        var skipped = new List<(Chunk Chunk, double Score)>();
+        foreach (var candidate in ranked)
+        {
+            if (taken.Count >= max)
+            {
+                break;
+            }
+
+            var sameNote = taken.Count(t => t.Chunk.Kind == candidate.Chunk.Kind && t.Chunk.Path == candidate.Chunk.Path);
+            var repeats = _vectors is { } vectors && vectors.TryGetValue(candidate.Chunk.Hash, out var v)
+                && taken.Any(t => vectors.TryGetValue(t.Chunk.Hash, out var w) && Cosine(v, w) >= NearDuplicate);
+            if (sameNote >= MaxPerNote || repeats)
+            {
+                skipped.Add(candidate);
+                continue;
+            }
+
+            taken.Add(candidate);
+        }
+
+        return [.. taken, .. skipped.Take(max - taken.Count)];
     }
 
     /// <summary>How much a piece's score is nudged: recency, the task in progress, the votes on its note.</summary>
