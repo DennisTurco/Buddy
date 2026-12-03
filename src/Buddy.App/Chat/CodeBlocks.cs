@@ -50,7 +50,10 @@ internal static partial class CodeBlocks
 
             var language = fences.Count == blocks.Count ? fences[i] : null;
             block.Classes.Add(Done);
-            block.Child = Build(block, code.TrimEnd('\n', '\r'), language);
+            var source = code.TrimEnd('\n', '\r');
+            block.Child = MermaidBlocks.IsMermaid(language)
+                ? MermaidBlocks.Build(source, extra => Build(block, source, language, extra))
+                : Build(block, source, language);
         }
     }
 
@@ -61,7 +64,8 @@ internal static partial class CodeBlocks
         return text?.Text ?? text?.Inlines?.Text;
     }
 
-    private static Control Build(Border block, string code, string? language)
+    /// <param name="extra">More buttons for the header, left of the copy button (e.g. a mermaid block's).</param>
+    private static Control Build(Border block, string code, string? language, Control[]? extra = null)
     {
         var text = new SelectableTextBlock
         {
@@ -112,6 +116,12 @@ internal static partial class CodeBlocks
         var header = new DockPanel { Opacity = 0.8 };
         DockPanel.SetDock(copy, Dock.Right);
         header.Children.Add(copy);
+        foreach (var button in Enumerable.Reverse(extra ?? []))
+        {
+            DockPanel.SetDock(button, Dock.Right);
+            header.Children.Add(button);
+        }
+
         header.Children.Add(new TextBlock
         {
             Text = string.IsNullOrWhiteSpace(language) ? "codice" : language.Trim(),
@@ -122,7 +132,7 @@ internal static partial class CodeBlocks
         if (block.TryFindResource("Muted", out var muted) && muted is IBrush mutedBrush)
         {
             copy.Foreground = mutedBrush;
-            ((TextBlock)header.Children[1]).Foreground = mutedBrush;
+            ((TextBlock)header.Children[^1]).Foreground = mutedBrush;
         }
 
         // A hairline between the header and the code.

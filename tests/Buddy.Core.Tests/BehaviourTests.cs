@@ -493,6 +493,31 @@ public class SmallFeatureTests
         Assert.That(conversation.SideEntries.Last().Text, Is.EqualTo(Conversation.SideChatHint));
         Assert.That(conversation.Entries, Is.Empty);
     }
+
+    [Test]
+    public void In_the_side_chat_a_plain_line_starts_a_chat_and_a_typo_is_pointed_out()
+    {
+        var conversation = ModelCommandTests.Create(new BuddySettings { ProjectPath = Path.Combine(Path.GetTempPath(), "buddy-missing-vault") });
+        var topics = new List<string>();
+        conversation.Commands.Add(new ChatCommand("/chiacchiera", "due chiacchiere", "[argomento]", CommandGroup.Mentor), call =>
+        {
+            topics.Add(call.Rest);
+            conversation.PostMentor($"Parliamo di {call.Rest}?", _ => Task.CompletedTask, offTopic: true);
+            return Task.CompletedTask;
+        });
+        conversation.ShowingSide = true;
+
+        conversation.SendAsync("/chiacchiera parliamo di scacchi").GetAwaiter().GetResult();
+        conversation.SendAsync("/salta").GetAwaiter().GetResult();
+        conversation.SendAsync("parlami di qualcosa").GetAwaiter().GetResult();
+        Assert.That(topics, Is.EqualTo(new[] { "parliamo di scacchi", "parlami di qualcosa" }));
+
+        conversation.SendAsync("/salta").GetAwaiter().GetResult();
+        conversation.SendAsync("/chiacchera").GetAwaiter().GetResult();
+        Assert.That(conversation.SideEntries.Last().Text, Does.Contain("`/chiacchiera`"));
+        Assert.That(topics, Has.Count.EqualTo(2));
+        Assert.That(conversation.Entries, Is.Empty);
+    }
 }
 
 public class NoteLinkExampleTests

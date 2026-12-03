@@ -1206,7 +1206,8 @@ public sealed class MentorService : IDisposable
         && _conversation.LastWorkActivity is { } last
         && DateTimeOffset.Now - last < TimeSpan.FromMinutes(Settings.QuietAfterChatMinutes);
 
-    private async Task RunAsync(MentorEvent mentorEvent)
+    /// <param name="topic">For a chat: what the user asked to talk about (none: the mentor picks).</param>
+    private async Task RunAsync(MentorEvent mentorEvent, string? topic = null)
     {
         if (!await _busy.WaitAsync(0))
         {
@@ -1236,11 +1237,14 @@ public sealed class MentorService : IDisposable
                     var kinds = Settings.Interests.Count > 0 ? MentorPrompts.ChatKinds : MentorPrompts.ChatKinds.Where(k => k != "fuori tema").ToList();
                     var chatKind = kinds[_random.Next(kinds.Count)];
                     var interest = Settings.Interests.Count > 0 ? Settings.Interests[_random.Next(Settings.Interests.Count)] : null;
-                    var question = await GenerateAsync(MentorPrompts.Chat(Settings, Today, chatKind, interest))
-                        ?? (chatKind == "fuori tema" && interest is not null
+                    var hasTopic = !string.IsNullOrWhiteSpace(topic);
+                    var question = await GenerateAsync(MentorPrompts.Chat(Settings, Today, chatKind, interest, topic))
+                        ?? (hasTopic
+                            ? $"Volentieri! Parliamo di {topic!.Trim()}: tu da dove cominceresti?"
+                            : chatKind == "fuori tema" && interest is not null
                             ? $"Pausa chiacchiera: parlando di {interest}, c'è qualcosa che ti ha colpito ultimamente?"
                             : "Ehi, una curiosità: stai leggendo qualcosa in questo periodo, o c'è qualcosa che stai imparando per conto tuo?");
-                    Ask(question, $"chiacchierata ({chatKind})", offTopic: true);
+                    Ask(question, hasTopic ? "chiacchierata (scelta da te)" : $"chiacchierata ({chatKind})", offTopic: true);
                     break;
 
                 case MentorEvent.Pill:
@@ -1523,7 +1527,7 @@ public sealed class MentorService : IDisposable
                 }
             }
         });
-        Add("/chiacchiera", "due chiacchiere", _ => RunAsync(MentorEvent.Chat));
+        Add("/chiacchiera", "due chiacchiere (anche su un argomento)", call => RunAsync(MentorEvent.Chat, call.Rest), "[argomento]");
         Add("/retro", "retrospettiva settimanale", _ => RunAsync(MentorEvent.Retro));
         Add("/focus", "blocco di concentrazione: niente messaggi del mentore fino alla fine", call =>
         {

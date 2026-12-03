@@ -107,11 +107,22 @@ public static class MentorPrompts
     /// <summary>The three kinds of friendly questions, picked at random for each chat slot.</summary>
     public static IReadOnlyList<string> ChatKinds { get; } = ["crescita", "fuori tema", "conoscerti"];
 
-    public static string Chat(MentorSettings settings, string today, string kind, string? interest) => $"""
+    /// <param name="topic">What the user asked to talk about ("/chiacchiera scacchi", or a line written in the side
+    /// chat); when given, it replaces <paramref name="kind"/>.</param>
+    public static string Chat(MentorSettings settings, string today, string kind, string? interest, string? topic = null) => $"""
         {Persona(settings)}
         {JournalLayout}
         Oggi è {today}. Leggi Profilo.md (se c'è) e gli ultimi diari, per non ripetere domande già fatte.
-        {kind switch
+        {ChatRequest(kind, interest, topic)}
+        Non scrivere file. Rispondi solo con il messaggio da mandargli ({(string.IsNullOrWhiteSpace(topic) ? "1-2 frasi" : "al massimo 4 frasi")}).
+        """;
+
+    private static string ChatRequest(string kind, string? interest, string? topic) =>
+        !string.IsNullOrWhiteSpace(topic)
+            ? $"Ti ha appena scritto, per fare due chiacchiere: «{topic.Trim()}». Rispondigli in modo naturale e amichevole " +
+              "(se ti chiede di scegliere tu un argomento, scegline uno dai suoi interessi o dal profilo) e chiudi con UNA domanda " +
+              "per far andare avanti la conversazione. Niente lavoro, a meno che non sia lui a parlarne."
+            : kind switch
         {
             "fuori tema" => $"Fai UNA domanda leggera e fuori tema, solo per fargli compagnia, su questo suo interesse: {interest ?? "un suo interesse"}. " +
                             "Niente lavoro, niente lezioni: curiosità, gusti, ricordi, consigli (es. un album, un film, una partita, un gioco).",
@@ -120,9 +131,7 @@ public static class MentorPrompts
                             "scegli un aspetto che il profilo personale non copre ancora.",
             _ => "Fai UNA domanda amichevole sulla sua crescita: cosa legge, cosa sta imparando, un obiettivo, come sta andando qualcosa " +
                  "che ti aveva raccontato.",
-        }}
-        Non scrivere file. Rispondi solo con la domanda (1-2 frasi).
-        """;
+        };
 
     public static string Pill(MentorSettings settings, string today, IEnumerable<string> topics, string kind, string? work = null) => $"""
         {Persona(settings)}

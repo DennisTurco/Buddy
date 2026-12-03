@@ -696,8 +696,8 @@ public sealed partial class Conversation : INotifyPropertyChanged, IAsyncDisposa
     }
 
     /// <summary>
-    /// A message written in the side chat: the answer to the mentor's open question there, or one of the mentor's
-    /// commands. Anything else is not for the models from here: a line says where to write it.
+    /// A message written in the side chat: the answer to the mentor's open question there, one of the mentor's
+    /// commands, or a plain line that starts a chat with the mentor on it. It never goes to the work models.
     /// </summary>
     private async Task SendSideAsync(string input)
     {
@@ -737,6 +737,25 @@ public sealed partial class Conversation : INotifyPropertyChanged, IAsyncDisposa
 
         if (command is not null && Commands.Find(command) is { Command.Group: CommandGroup.Mentor } registered
             && await RunMentorCommandAsync(registered, new CommandCall(command, rest, input, null)))
+        {
+            return;
+        }
+
+        // A typo of a mentor's command ("/chiacchera"): say which one was meant, as the work chat does.
+        if (command is not null
+            && Commands.Closest(command, []) is { } meant
+            && Commands.Find(meant) is { Command.Group: CommandGroup.Mentor })
+        {
+            AddSide(new ChatEntry(Speaker.User, input));
+            AddSide(new ChatEntry(Speaker.System, $"Non conosco `{command}`: forse intendevi `{meant}`?"));
+            return;
+        }
+
+        // A plain line with no question open: the user wants to talk, so the mentor starts a chat on it.
+        const string chat = "/chiacchiera";
+        if (command is null && !_options.Value.Assistant.IsDisabled(chat)
+            && Commands.Find(chat) is { Command.Group: CommandGroup.Mentor } chatCommand
+            && await RunMentorCommandAsync(chatCommand, new CommandCall(chat, input, input, null)))
         {
             return;
         }
