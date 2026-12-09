@@ -46,11 +46,14 @@ public sealed class ClaudeOneShot(IOptions<BuddySettings> options, ILogger<Claud
         // need a permission prompt is denied automatically (--permission-prompts none).
         // The write rule uses an absolute path: "./**" is resolved against the shell's current directory, so after
         // a "cd" into one of the --add-dir folders every write to the journal was denied. Edit rules also cover Write.
+        // Bash is removed outright: it can never be approved here, and when Claude tried it first (e.g. "cat >>" on the
+        // journal) the denial told it not to retry, so it gave up instead of falling back to Edit/Write.
         foreach (var arg in new[]
                  {
                      "-p", "--output-format", "text", "--permission-prompts", "none",
                      "--allowedTools", "Read", "--allowedTools", "Glob", "--allowedTools", "Grep",
                      "--allowedTools", $"Edit({AbsoluteRulePath(workingDirectory)}/**)",
+                     "--disallowedTools", "Bash",
                  })
         {
             startInfo.ArgumentList.Add(arg);

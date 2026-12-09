@@ -340,22 +340,29 @@ public sealed partial class Conversation
         return true;
     }
 
-    /// <summary>A long attachment, condensed by the local model before it goes to Claude (said in the chat).</summary>
+    /// <summary>
+    /// A long attachment, condensed by the local model before it goes to Claude (said in the chat): a log or a stack
+    /// trace keeping errors, files and lines, documentation keeping headings, requirements, decisions and open points.
+    /// </summary>
     private async Task<Attachment?> CondenseForClaudeAsync(Attachment? attachment)
     {
-        if (LocalAi is null || attachment?.Text is not { } text || text.Length <= _options.Value.LocalAi.CondenseAboveChars)
+        if (LocalAi is null || attachment?.AllText is not { } text || text.Length <= _options.Value.LocalAi.CondenseAboveChars)
         {
             return attachment;
         }
 
+        var document = attachment.IsDocument;
         AddSystem($"📎 Allegato lungo ({text.Length:N0} caratteri): lo riassumo in locale prima di mandarlo a Claude…");
-        if (await LocalAi.CondenseAsync(text) is not { } condensed)
+        if (await LocalAi.CondenseAsync(text, document) is not { } condensed)
         {
             return attachment;
         }
 
         AddSystem($"📎 Riassunto: {condensed.Length:N0} caratteri invece di {text.Length:N0}. (Si spegne in Impostazioni → AI locale.)");
-        return attachment with { Text = $"[Allegato di {text.Length} caratteri riassunto dal modello locale: errori, file e righe sono riportati alla lettera]\n{condensed}" };
+        var note = document
+            ? "riassunto dal modello locale: titoli, requisiti, decisioni, nomi e numeri sono riportati alla lettera"
+            : "riassunto dal modello locale: errori, file e righe sono riportati alla lettera";
+        return attachment with { Text = $"[Allegato di {text.Length} caratteri {note}]\n{condensed}", Inlined = [] };
     }
 
     /// <summary>Once a conversation has a few messages, the local model gives it a title for the list of saved ones.</summary>

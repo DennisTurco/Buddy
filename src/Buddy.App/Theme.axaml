@@ -302,8 +302,11 @@
     <Style Selector="Window.form TabControl.side TabItem /template/ Border#PART_SelectedPipe">
         <Setter Property="IsVisible" Value="False" />
     </Style>
-    <!-- Text that can be selected and copied shows the text cursor (links and buttons inside keep their own). -->
+    <!-- Text that can be selected and copied shows the text cursor (links and buttons inside keep their own).
+         A transparent background makes the whole block take the mouse: without it only the letters do, and a drag
+         started in a gap (past the end of a line, between lines, in the margin) selects nothing. -->
     <Style Selector="SelectableTextBlock">
         <Setter Property="Cursor" Value="IBeam" />
+        <Setter Property="Background" Value="Transparent" />
     </Style>
 </Styles>

@@ -35,6 +35,12 @@ public sealed class ClaudeSession : IAsyncDisposable
     /// <summary>The model this process runs with, instead of the configured one (automatic choice per message).</summary>
     public string? ModelOverride { get; init; }
 
+    /// <summary>
+    /// What the project remembers from past conversations (decisions, context, open points: <see cref="Vault.Memory.Digest"/>),
+    /// appended to the system prompt so a new session does not ask again what was already settled.
+    /// </summary>
+    public string? ProjectMemory { get; init; }
+
     public bool IsRunning => _process is { HasExited: false };
 
     public void Start(string? resumeSessionId = null)
@@ -167,11 +173,13 @@ public sealed class ClaudeSession : IAsyncDisposable
             yield return mode.Trim();
         }
 
-        // Guided mode, preferred behaviours, your notes and the quick replies: one prompt (the flag is taken once).
-        if (Behaviors.SystemPrompt(_settings) is { } systemPrompt)
+        // Guided mode, preferred behaviours, your notes, the quick replies and the project's memory: one prompt (the flag
+        // is taken once).
+        var appended = string.Join("\n\n", new[] { Behaviors.SystemPrompt(_settings), ProjectMemory }.Where(p => !string.IsNullOrWhiteSpace(p)));
+        if (appended.Length > 0)
         {
             yield return "--append-system-prompt";
-            yield return systemPrompt;
+            yield return appended;
         }
 
         var model = ModelOverride ?? claude.Model;

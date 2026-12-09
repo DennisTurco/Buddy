@@ -6,8 +6,11 @@ using Buddy.Core.Prompts;
 
 namespace Buddy.Core.Vault;
 
-/// <summary>What a conversation left worth remembering: a decision, a glossary term, a fact learned, a note on a person.</summary>
-/// <param name="Kind">"decisione", "glossario", "appreso" or "persona".</param>
+/// <summary>
+/// What a conversation left worth remembering: a decision, a glossary term, a fact learned, a note on a person, what
+/// was said about the project (context), an idea kept without committing to it, a question still open.
+/// </summary>
+/// <param name="Kind">"decisione", "glossario", "appreso", "persona", "contesto", "idea" or "aperto".</param>
 /// <param name="Text">The decision, the fact learned, the term's meaning or the value for the person.</param>
 /// <param name="Extra">The decision's reason, the term, or the person.</param>
 /// <param name="Field">For a person: "note", "come comunicare" or "si occupa di".</param>
@@ -19,6 +22,9 @@ public sealed record MemoryItem(string Kind, string Text, string Extra = "", str
         "decisione" => $"⚖ **Decisione:** {Text}" + (Extra.Length > 0 ? $" — _perché {Extra}_" : ""),
         "glossario" => $"📖 **{Extra}:** {Text}",
         "persona" => $"👥 **{Extra}** ({Field}): {Text}",
+        "contesto" => $"🧭 **Contesto:** {Text}",
+        "idea" => $"🌱 **Idea:** {Text}" + (Extra.Length > 0 ? $" — _{Extra}_" : ""),
+        "aperto" => $"❓ **Aperto:** {Text}",
         _ => $"💡 {Text}",
     };
 
@@ -28,6 +34,9 @@ public sealed record MemoryItem(string Kind, string Text, string Extra = "", str
         "decisione" => "⚖ " + Short(Text),
         "glossario" => "📖 " + Short(Extra),
         "persona" => "👥 " + Short(Extra),
+        "contesto" => "🧭 " + Short(Text),
+        "idea" => "🌱 " + Short(Text),
+        "aperto" => "❓ " + Short(Text),
         _ => "💡 " + Short(Text),
     };
 
@@ -35,14 +44,24 @@ public sealed record MemoryItem(string Kind, string Text, string Extra = "", str
 }
 
 /// <summary>
-/// The project's memory from the conversations with Claude: the "Appreso" note (what was learned, newest first, each
+/// The project's memory from the conversations (with Claude or the local model): the "Appreso" note (what was learned, newest first, each
 /// line dated with a link back to the conversation) and the extraction of what is worth keeping from a conversation,
-/// as proposals the user saves with a click (Decisioni, Glossario, Appreso, Persone).
+/// as proposals the user saves with a click (Decisioni, Glossario, Appreso, Persone, Contesto, the appunti for ideas).
+/// What is saved goes back to Claude at the start of each session (<see cref="Digest"/>).
 /// </summary>
 public static class Memory
 {
     public const string Note = "Appreso";
     public const string Section = "Voci";
+
+    /// <summary>What was said about the project that is neither a decision nor a task: goals, constraints, who wants what.</summary>
+    public const string ContextNote = "Contesto";
+    public const string OpenSection = "Punti aperti";
+
+    public const string ContextTemplate =
+        "# Contesto\n\nQuello che si è detto del progetto senza che sia un task: obiettivi, vincoli, richieste, opinioni. "
+        + "Lo scrive il Buddy quando lo salvi (`/ricorda`), il più recente in alto; Claude lo legge all'inizio di ogni sessione.\n\n"
+        + "## " + Section + "\n\n## " + OpenSection + "\n\n";
 
     public const string Template =
         "# Appreso\n\nCose imparate lavorando con Claude, scritte dal Buddy quando le salvi (`/ricorda`): una per riga, "
@@ -51,12 +70,15 @@ public static class Memory
     /// <summary>Text of the conversation sent to the model: the latest part when longer.</summary>
     public const int MaxConversationChars = 24000;
 
-    /// <summary>User messages a conversation needs, with an answer of Claude, to be read when it is closed.</summary>
+    /// <summary>User messages a conversation needs, with an answer of a model, to be read when it is closed.</summary>
     public const int MinUserTurns = 3;
 
-    /// <summary>True when a closed conversation is worth reading: enough of the user's messages and Claude answered.</summary>
+    /// <summary>
+    /// True when a closed conversation is worth reading: enough of the user's messages and a model answered (Claude
+    /// or the local one: a talk about the project with the local model leaves decisions too).
+    /// </summary>
     public static bool WorthReading(IReadOnlyList<ChatEntry> entries) =>
-        entries.Count(e => e.Speaker == Speaker.User) >= MinUserTurns && entries.Any(e => e.Speaker == Speaker.Claude);
+        entries.Count(e => e.Speaker == Speaker.User) >= MinUserTurns && entries.Any(e => e.Speaker is Speaker.Claude or Speaker.Local);
 
     /// <summary>The conversation as text for the model: who said what, the latest part when it is long.</summary>
     public static string Transcript(IReadOnlyList<ChatEntry> entries)
@@ -84,7 +106,7 @@ public static class Memory
     public static string Known(IEnumerable<VaultNote> notes, int max = 8000)
     {
         var text = new StringBuilder();
-        foreach (var note in notes.Where(n => n.Title is Decisions.Note or Glossary.Note or Note))
+        foreach (var note in notes.Where(n => n.Title is Decisions.Note or Glossary.Note or Note or ContextNote))
         {
             text.AppendLine($"### {note.Title}").AppendLine(Decisions.StripExamples(note.Content).Trim()).AppendLine();
         }
@@ -127,6 +149,9 @@ public static class Memory
                     "glossario" when Str("termine").Length > 0 && Str("significato").Length > 0 && !terms.Contains(Str("termine")) =>
                         new MemoryItem("glossario", Str("significato"), Str("termine")),
                     "appreso" when Str("testo").Length > 0 => new MemoryItem("appreso", Str("testo")),
+                    "contesto" when Str("testo").Length > 0 => new MemoryItem("contesto", Str("testo")),
+                    "idea" when Str("testo").Length > 0 => new MemoryItem("idea", Str("testo"), Str("perche")),
+                    "aperto" when Str("testo").Length > 0 => new MemoryItem("aperto", Str("testo")),
                     "persona" when People.Find(people, Str("persona")) is { } person && Str("valore").Length > 0
                                    && Str("campo").ToLowerInvariant() is "note" or "come comunicare" or "si occupa di" =>
                         new MemoryItem("persona", Str("valore"), person.Name, Str("campo").ToLowerInvariant()),
@@ -140,13 +165,16 @@ public static class Memory
                 }
             }
 
-            return items.Take(6).ToList();
+            return items.Take(MaxItems).ToList();
         }
         catch (JsonException)
         {
             return null;
         }
     }
+
+    /// <summary>Most items proposed from one conversation.</summary>
+    public const int MaxItems = 8;
 
     /// <summary>Share of a proposal's words that a line of the vault must have to be the same thing in other words.</summary>
     internal const double SameWords = 0.75;
@@ -220,11 +248,116 @@ public static class Memory
                     change);
             }
 
+            case "contesto":
+            case "aperto":
+            {
+                var path = PathOf(ContextNote);
+                var section = item.Kind == "aperto" ? OpenSection : Section;
+                var change = AiChanges.Write(path, source, summary, () =>
+                {
+                    if (!File.Exists(path))
+                    {
+                        VaultWriter.WriteAtomic(path, ContextTemplate);
+                    }
+
+                    VaultWriter.InsertItemFirst(path, section, $"- {DatedFacts.Stamp(item.Text + reopen, "conversazione", today)}");
+                });
+                return (item.Kind == "aperto" ? $"❓ In {ContextNote} › {OpenSection}: {item.Text}" : $"🧭 In {ContextNote}: {item.Text}", change);
+            }
+
+            case "idea":
+            {
+                // Among the appunti, like the ideas the buddy generates: /smista or /valuta decide later, nothing is a task yet.
+                var path = PathOf(IdeasNote);
+                var line = IdeaGenerator.ToAppunto(item.Text, today)
+                           + $"\n  - Idea dalla {source}, non ancora decisa{(item.Extra.Length > 0 ? $": {item.Extra}" : "")}{reopen}";
+                var change = AiChanges.Write(path, source, summary, () =>
+                {
+                    if (!File.Exists(path))
+                    {
+                        VaultWriter.WriteAtomic(path, $"# {IdeasNote}\n\n## {IdeasSection}\n\n");
+                    }
+
+                    VaultWriter.InsertItemFirst(path, IdeasSection, line);
+                });
+                return ($"🌱 Negli appunti (da valutare): {item.Text}", change);
+            }
+
             default:
             {
                 var path = PathOf(Note);
                 var change = AiChanges.Write(path, source, summary, () => Add(path, $"- {DatedFacts.Stamp(item.Text + reopen, "conversazione", today)}"));
                 return ($"💡 In {Note}: {item.Text}", change);
+            }
+        }
+    }
+
+    private const string IdeasNote = "To-do Appunti";
+    private const string IdeasSection = "Appunti";
+
+    /// <summary>Characters of the memory given to Claude at the start of a session.</summary>
+    public const int MaxDigestChars = 4000;
+
+    /// <summary>
+    /// What the project remembers, for Claude at the start of a session: the latest decisions, the context, the open
+    /// points and the things learned (newest first, a few each), so it does not ask again what was already settled.
+    /// Null when nothing is written yet.
+    /// </summary>
+    public static string? Digest(IEnumerable<VaultNote> notes, int maxChars = MaxDigestChars)
+    {
+        var all = notes.ToList();
+        string? Content(string title) =>
+            all.Where(n => n.Title.Equals(title, StringComparison.OrdinalIgnoreCase)).OrderBy(n => n.RelativePath.Length).FirstOrDefault()?.Content;
+
+        var parts = new List<string>();
+        void Add(string heading, IEnumerable<string> lines)
+        {
+            var list = lines.Select(l => l.Trim()).Where(l => l.Length > 2).ToList();
+            if (list.Count > 0)
+            {
+                parts.Add($"{heading}:\n{string.Join('\n', list)}");
+            }
+        }
+
+        if (Content(Decisions.Note) is { } decisions)
+        {
+            Add("Decisioni prese", Decisions.Parse(decisions, "(?!)").Take(12).Select(d => d.Raw));
+        }
+
+        if (Content(ContextNote) is { } context)
+        {
+            Add("Contesto del progetto", Items(context, Section).Take(12));
+            Add("Punti ancora aperti", Items(context, OpenSection).Take(8));
+        }
+
+        if (Content(Note) is { } learned)
+        {
+            Add("Cose imparate", Items(learned, Section).Take(8));
+        }
+
+        if (parts.Count == 0)
+        {
+            return null;
+        }
+
+        var text = "Memoria del progetto (note del vault scritte dalle conversazioni passate; le decisioni valgono finché "
+                   + "l'utente non dice il contrario, il contesto e le idee non sono task da implementare):\n\n" + string.Join("\n\n", parts);
+        return text.Length > maxChars ? text[..maxChars].TrimEnd() + "\n[…]" : text;
+    }
+
+    /// <summary>The top-level list items under a "## heading" of a note.</summary>
+    private static IEnumerable<string> Items(string content, string heading)
+    {
+        var inside = false;
+        foreach (var line in Decisions.StripExamples(content).Replace("\r\n", "\n").Split('\n'))
+        {
+            if (line.StartsWith('#'))
+            {
+                inside = line.TrimStart('#', ' ').Trim().Equals(heading, StringComparison.OrdinalIgnoreCase);
+            }
+            else if (inside && line.StartsWith("- ", StringComparison.Ordinal))
+            {
+                yield return line;
             }
         }
     }

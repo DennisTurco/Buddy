@@ -134,6 +134,54 @@ public class UiTests
         Assert.That(copied, Is.EqualTo("la voce è in Da valutare e To-Do ok"));
     }
 
+    /// <summary>A mouse drag as a real one: the button held down while moving, in small steps.</summary>
+    private static void Drag(Window window, Point from, Point to)
+    {
+        window.MouseDown(from, MouseButton.Left);
+        for (var i = 1; i <= 10; i++)
+        {
+            window.MouseMove(from + (to - from) * (i / 10.0), RawInputModifiers.LeftMouseButton);
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        window.MouseUp(to, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private static async Task<string?> CopyAsync(Window window)
+    {
+        await Avalonia.Input.Platform.ClipboardExtensions.SetTextAsync(window.Clipboard!, "prima");
+        window.KeyPressQwerty(PhysicalKey.C, RawInputModifiers.Control);
+        await SettleAsync(100);
+        return await Avalonia.Input.Platform.ClipboardExtensions.TryGetTextAsync(window.Clipboard!);
+    }
+
+    [AvaloniaTest]
+    public async Task Your_message_and_a_code_block_copy_what_is_selected_while_the_input_has_the_focus()
+    {
+        var settings = Settings();
+        var conversation = Conversation(settings);
+        conversation.Entries.Add(new ChatEntry(Speaker.User, "domanda scritta da me prima"));
+        conversation.Entries.Add(new ChatEntry(Speaker.Claude, "Ecco:\n\n```csharp\nvar risposta = 42;\n```\n\nFine."));
+        var bubble = new BubbleWindow(conversation, Options.Create(settings)) { Width = 700, Height = 600 };
+        bubble.Show();
+        await SettleAsync();
+
+        // The drag starts where no letter is drawn (headless draws none): the whole block must take the mouse.
+        var mine = bubble.Chat.GetLogicalDescendants().OfType<SelectableTextBlock>().First(b => b.Text == "domanda scritta da me prima");
+        var origin = mine.TranslatePoint(new Point(0, 0), bubble)!.Value;
+        bubble.Chat.FocusInput();
+        Drag(bubble, new Point(origin.X + 1, origin.Y + 6), new Point(origin.X + 400, origin.Y + 6));
+        Assert.That(await CopyAsync(bubble), Is.EqualTo("domanda scritta da me prima"));
+
+        var code = bubble.Chat.GetLogicalDescendants().OfType<MarkdownView>().Last().GetLogicalDescendants().OfType<SelectableTextBlock>().Single();
+        origin = code.TranslatePoint(new Point(0, 0), bubble)!.Value;
+        bubble.Chat.FocusInput();
+        Drag(bubble, new Point(origin.X + 1, origin.Y + 6), new Point(origin.X + 400, origin.Y + 6));
+        Assert.That(await CopyAsync(bubble), Is.EqualTo("var risposta = 42;"), "the message's own Ctrl+C leaves a code block's selection alone");
+        bubble.Close();
+    }
+
     [AvaloniaTest]
     public async Task Bold_with_inline_code_inside_is_drawn_bold()
     {

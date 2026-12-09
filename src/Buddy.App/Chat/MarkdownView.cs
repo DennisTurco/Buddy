@@ -147,7 +147,8 @@ public sealed class MarkdownView : UserControl
 
     private async void OnCopyKey(object? sender, Avalonia.Input.KeyEventArgs e)
     {
-        if (!IsCopyKey(e))
+        // A code block's text (a SelectableTextBlock) or a text box inside the message copies its own selection.
+        if (!IsCopyKey(e) || e.Source is SelectableTextBlock or TextBox)
         {
             return;
         }

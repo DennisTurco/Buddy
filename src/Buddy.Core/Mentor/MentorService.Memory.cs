@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 namespace Buddy.Core.Mentor;
 
 /// <summary>
-/// The mentor's memory: what a conversation with Claude leaves worth keeping (/ricorda, or by itself when one is
+/// The mentor's memory: what a conversation (with Claude or the local model) leaves worth keeping (/ricorda, or by itself when one is
 /// closed), the check of the vault's facts (/controlla-fatti) and the undo of what the AI wrote (/annulla-modifica).
 /// Nothing is written without a click, and everything written goes through <see cref="AiChanges"/>.
 /// </summary>
@@ -33,7 +33,7 @@ public sealed partial class MentorService
     private void RegisterMemoryCommands()
     {
         var commands = _conversation.Commands;
-        commands.Add(new ChatCommand("/ricorda", "cosa vale la pena ricordare di questa conversazione: decisioni, termini, cose imparate", Group: CommandGroup.Mentor),
+        commands.Add(new ChatCommand("/ricorda", "cosa vale la pena ricordare di questa conversazione: decisioni, contesto, idee, punti aperti, termini, cose imparate", Group: CommandGroup.Mentor),
             _ => RememberAsync(_conversation.ConversationId, _conversation.Entries.ToList(), manual: true));
         commands.Add(new ChatCommand("/ricorda-salva", "salva quanto proposto da /ricorda", "codice n|tutte", CommandGroup.Mentor, Hidden: true), call =>
         {
@@ -79,7 +79,7 @@ public sealed partial class MentorService
         {
             if (manual)
             {
-                _conversation.PostMentor("In questa conversazione non c'è ancora niente da ricordare: scrivi a Claude e poi `/ricorda`.");
+                _conversation.PostMentor("In questa conversazione non c'è ancora niente da ricordare: parlane con Claude o con il modello locale e poi `/ricorda`.");
             }
 
             return;
@@ -156,7 +156,7 @@ public sealed partial class MentorService
             $"Salva: {pending.Items[i].Describe().Replace("**", "")}")).ToList();
         if (open.Count > 1)
         {
-            actions.Add(new ChatAction("💾 Salva tutte", $"/ricorda-salva {token} tutte", "Le scrive tutte (Decisioni, Glossario, Appreso, Persone)"));
+            actions.Add(new ChatAction("💾 Salva tutte", $"/ricorda-salva {token} tutte", "Le scrive tutte (Decisioni, Contesto, Appunti, Glossario, Appreso, Persone)"));
         }
 
         return actions;

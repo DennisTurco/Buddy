@@ -236,8 +236,8 @@
                         <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2">
                             <TextBox Classes="multiline" x:Name="AlwaysIncludedNotes"
                                      Height="52" ToolTip.Tip="Una nota per riga, relativa alla cartella del progetto" />
-                            <TextBlock Text="Note comuni a tutti i progetti" Classes="hint" Margin="0,6,0,2"
-                                       ToolTip.Tip="Una cartella di note valide ovunque (come lavori, lezioni imparate): il buddy le cerca insieme al vault, segnate «comune», e non le modifica" />
+                            <TextBlock Text="Note comuni con altri progetti" Classes="hint" Margin="0,6,0,2"
+                                       ToolTip.Tip="Una cartella di note valide per più progetti (es. persone, glossario e decisioni dell'azienda): il buddy le cerca insieme al vault, segnate «comune», e non le modifica. Si salva con il progetto: i progetti della stessa azienda possono usare la stessa cartella, gli altri un'altra o nessuna" />
                             <DockPanel>
                                 <Button DockPanel.Dock="Right" Content="Sfoglia…" Click="OnBrowseSharedNotesClick" />
                                 <TextBox Text="{Binding SharedNotesPath}" Watermark="Nessuna (facoltativa)" />

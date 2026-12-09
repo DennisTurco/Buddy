@@ -256,6 +256,8 @@ public sealed class LocalAi
 
     private static string CondensePrompt => Prompts.PromptLibrary.Render("Local/condense");
 
+    private static string CondenseDocumentPrompt => Prompts.PromptLibrary.Render("Local/condense-document");
+
     /// <summary>Most pieces a long attachment is condensed in; beyond them the middle is left out (said in the text).</summary>
     internal const int MaxCondensePieces = 5;
 
@@ -264,14 +266,17 @@ public sealed class LocalAi
     /// it is condensed in pieces cut at line ends (Ollama would otherwise drop the start without saying), and past
     /// <see cref="MaxCondensePieces"/> pieces the first and last ones are kept: errors are usually at the end.
     /// </summary>
-    public async Task<string?> CondenseAsync(string text, CancellationToken cancellationToken = default)
+    /// <param name="document">True for documentation or notes (kept: headings, requirements, decisions), false for a
+    /// log, a stack trace or code (kept: errors, files, lines).</param>
+    public async Task<string?> CondenseAsync(string text, bool document = false, CancellationToken cancellationToken = default)
     {
         if (!Settings.CondenseAttachments || text.Length <= Settings.CondenseAboveChars)
         {
             return null;
         }
 
-        var pieces = Pieces(text, InputChars(CondensePrompt, answerTokens: 1500));
+        var prompt = document ? CondenseDocumentPrompt : CondensePrompt;
+        var pieces = Pieces(text, InputChars(prompt, answerTokens: 1500));
         var skipped = 0;
         if (pieces.Count > MaxCondensePieces)
         {
@@ -282,7 +287,7 @@ public sealed class LocalAi
         var parts = new List<string>();
         for (var i = 0; i < pieces.Count; i++)
         {
-            if (await AskTextAsync(CondensePrompt, pieces[i], cancellationToken) is not { } part)
+            if (await AskTextAsync(prompt, pieces[i], cancellationToken) is not { } part)
             {
                 return null;
             }

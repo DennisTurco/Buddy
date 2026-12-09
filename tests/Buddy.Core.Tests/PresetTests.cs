@@ -31,6 +31,32 @@ public class PresetTests
     }
 
     [Test]
+    public void Shared_notes_follow_the_project()
+    {
+        var settings = new BuddySettings { ProjectPath = "/vaults/Shard/GestioPro", SharedNotesPath = "/vaults/Shard/Comune" };
+        var gestio = ProjectPreset.From(settings, "GestioPro");
+
+        new ProjectPreset { Name = "DailyPill", ProjectPath = "/vaults/DailyPill", SharedNotesPath = "" }.ApplyTo(settings);
+        Assert.That(settings.SharedNotesPath, Is.Empty, "another project does not see Shard's notes");
+
+        gestio.ApplyTo(settings);
+        Assert.That(settings.SharedNotesPath, Is.EqualTo("/vaults/Shard/Comune"));
+
+        new ProjectPreset { Name = "Old", ProjectPath = "/vaults/Old" }.ApplyTo(settings);
+        Assert.That(settings.SharedNotesPath, Is.EqualTo("/vaults/Shard/Comune"), "a preset saved before the field keeps the current folder");
+    }
+
+    [Test]
+    public void New_project_keeps_the_shared_notes_only_next_to_its_vault()
+    {
+        var settings = new BuddySettings { ProjectPath = "/vaults/Shard/GestioPro", SharedNotesPath = "/vaults/Shard/Comune" };
+
+        Assert.That(ProjectPreset.New("SupportTool", "/vaults/Shard/SupportTool", "/code/support", settings).SharedNotesPath,
+            Is.EqualTo("/vaults/Shard/Comune"));
+        Assert.That(ProjectPreset.New("DailyPill", "/vaults/DailyPill", "/code/pill", settings).SharedNotesPath, Is.Empty);
+    }
+
+    [Test]
     public void Preset_is_a_copy_not_a_reference()
     {
         var settings = new BuddySettings { Repo = { Groups = ["DB=db"] } };

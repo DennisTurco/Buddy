@@ -1229,7 +1229,7 @@ public sealed partial class Conversation : INotifyPropertyChanged, IAsyncDisposa
         }
 
         var prompt = promptOverride ?? text;
-        attachment = await CondenseForClaudeAsync(attachment);
+        attachment = await CondenseForClaudeAsync(attachment?.ForClaude(_options.Value.LocalAi.CondenseAboveChars));
         if (attachment is not null)
         {
             prompt += "\n\n" + attachment.ToPromptText(_options.Value.Assistant.MaxAttachmentChars);
@@ -1299,7 +1299,11 @@ public sealed partial class Conversation : INotifyPropertyChanged, IAsyncDisposa
         }
 
         var previousSession = _claude?.SessionId ?? _resumeSession;
-        _claude = new ClaudeSession(_options, AskPermissionAsync) { ModelOverride = model };
+        _claude = new ClaudeSession(_options, AskPermissionAsync)
+        {
+            ModelOverride = model,
+            ProjectMemory = _options.Value.Mentor.RememberConversations ? _commands.ProjectMemory() : null,
+        };
         _sessionCost = 0; // the CLI's total_cost_usd counts from the start of each process
         _claude.EventReceived += evt => OnUi(() => HandleClaudeEvent(evt));
         _claude.Start(previousSession);

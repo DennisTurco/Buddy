@@ -12,6 +12,19 @@ public class BehaviorsTests
         args.Select((a, i) => (a, i)).Where(x => x.a == flag).Select(x => args[x.i + 1]).ToList();
 
     [Test]
+    public void The_project_memory_joins_the_one_appended_system_prompt()
+    {
+        var settings = new BuddySettings { Assistant = { QuickReplies = false }, Behaviors = new() { ["breve"] = true } };
+        var args = new ClaudeSession(Options.Create(settings), _ => Task.FromResult(PermissionDecision.Allowed)) { ProjectMemory = "Memoria del progetto: X" }
+            .BuildArguments(null).ToList();
+
+        var prompts = ValuesOf(args, "--append-system-prompt");
+        Assert.That(prompts, Has.Count.EqualTo(1));
+        Assert.That(prompts[0], Does.Contain("Rispondi in modo sintetico").And.EndWith("Memoria del progetto: X"));
+        Assert.That(ValuesOf(Args(new BuddySettings { Assistant = { QuickReplies = false } }), "--append-system-prompt"), Is.Empty);
+    }
+
+    [Test]
     public void Only_behaviours_switched_away_from_the_skills_become_instructions()
     {
         var settings = new BuddySettings { Assistant = { QuickReplies = false } };

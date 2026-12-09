@@ -15,6 +15,8 @@ A small pixel-art desk companion for Windows and Linux, and a mentor. Click it t
 - Claude Code CLI logged in (`claude` then `/login` in a terminal)
 - For dictation: a Whisper ggml model, e.g. `ggml-small.bin` from `huggingface.co/ggerganov/whisper.cpp`, in
   `<data>/models/` (or set its path in the settings)
+- Optional, to attach PDFs to the local model: `pdftotext` (poppler-utils on Linux; on Windows from poppler). Word
+  (.docx) and OpenDocument (.odt) files are read without it; Claude opens PDFs by itself.
 
 `<data>` below is the per-user folder: `%APPDATA%\Buddy` on Windows, `~/.config/Buddy` on Linux.
 
@@ -54,6 +56,7 @@ Impostazioni → Mentore e voce.
 | Pills | Knowledge pills (e.g. TCP vs UDP), method tips, "explain it to me" questions, everyday-approach ideas, chosen from your profile and, about 2 times out of 3, from what is behind the task you are on (branch and changed files); never repeated (`Pillole.md`). |
 | Spaced review | A quick recall question on a pill seen days ago (after 2, 7, 21, 60 days; a wrong or partial answer brings it back after 2). Claude grades the answer (✓ / ~ / ✗), explains what was missing and logs the result in `Pillole.md`. Nothing is asked when no pill is due. |
 | Chats | Growth questions (books, what you are learning), off-topic questions on your interests just for company, and questions to get to know you better. When a task moves to *Da controllare* the mentor asks one question to learn from it while it is fresh. Under an open question, **🤔 Spiegamelo tu** gets an explanation instead of another question. |
+| Memory | When you start a new conversation (with Claude or the local model, after a few messages), or with `/ricorda`, the mentor proposes what is worth keeping: decisions (`Decisioni.md`), project context and open questions (`Contesto.md`), ideas not decided yet (an appunto, never a task), terms, things learned, notes on colleagues. Nothing is written without a click, and each save can be undone. Each new Claude session gets the latest decisions, context and open questions, so it does not ask again what was already settled. |
 | Profile | `Profilo.md` keeps goals, reading, learning, interests, strengths, things to improve and a **personal profile** (motivation, work and learning style, how you handle stress and feedback). Written from your answers as dated hypotheses with the evidence, never diagnoses — yours to read and correct. |
 | Check-out and goals | The evening check-out comes with a **draft of the day** already filled in (tasks closed or in review, commits, the pill, hours at the PC, chats) to correct. `/obiettivi` keeps 2-3 **quarter goals** in Profilo.md; the weekly retro measures the week against them. |
 | Breaks and focus | A break suggestion after long continuous activity at the PC; `/focus [min]` silences the mentor and asks how it went. |
@@ -284,7 +287,7 @@ working (Claude), alert (permission request), error.
 | Attachments | Global shortcut (default Ctrl+Alt+B) opens the chat with the clipboard (text, image or files) attached; files, text or images can also be dropped on the pet. Images go only to Claude. |
 | Notifications | When a Claude answer takes longer than `NotifyAfterSeconds` and the bubble is not focused, a desktop notification appears (tray icon); clicking it opens the chat. |
 | Walking | When idle and the chat is closed, the pet strolls left/right along its screen row (`Personaggio` tab: on/off, speed, pause). Custom art: `walk.png`. |
-| Project presets | Right click → Progetto: switch between saved project setups (vault, repo, Claude folders, docs, groups, conventions, task buttons) or save the current one. Also in `Impostazioni → Progetti`. |
+| Project presets | Right click → Progetto: switch between saved project setups (vault, repo, Claude folders, docs, groups, conventions, task buttons, shared notes folder) or save the current one. Also in `Impostazioni → Progetti`. Several projects of one company can live in one vault: one subfolder each (`Shard/GestioPro`, `Shard/SupportTool`) and a shared notes folder (`Shard/Comune`: people, glossary, company decisions) set on each of them. |
 
 ## How it works
 

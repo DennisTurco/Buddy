@@ -12,8 +12,9 @@ public sealed class BuddySettings
     public string ProjectPath { get; set; } = "";
 
     /// <summary>
-    /// A folder of notes shared by every project (how you work, lessons learned, people met everywhere): searched with
-    /// the vault and labelled "comune"; read-only for the buddy like the vault. Empty: none.
+    /// A folder of notes shared with other projects (e.g. the company's people, glossary and decisions, common to its
+    /// products): searched with the vault and labelled "comune"; read-only for the buddy like the vault. Saved with the
+    /// project, so each company's projects share their own folder. Empty: none.
     /// </summary>
     public string SharedNotesPath { get; set; } = "";
 
@@ -208,8 +209,9 @@ public sealed class MentorSettings
     public string Model { get; set; } = "haiku";
 
     /// <summary>
-    /// When a conversation with Claude is closed (or replaced by a new one), the mentor proposes what is worth
-    /// remembering from it (decisions, terms, facts learned): nothing is written without a click. /ricorda works anyway.
+    /// When a conversation is closed (or replaced by a new one), the mentor proposes what is worth remembering from it
+    /// (decisions, context, ideas, open points, terms, facts learned): nothing is written without a click. /ricorda
+    /// works anyway. When on, what was saved is also given to Claude at the start of each session.
     /// </summary>
     public bool RememberConversations { get; set; } = true;
 
@@ -225,6 +227,10 @@ public sealed class ProjectPreset
 {
     public string Name { get; set; } = "";
     public string ProjectPath { get; set; } = "";
+
+    /// <summary>The shared notes folder of this project; null in presets saved before it was per project (kept as is).</summary>
+    public string? SharedNotesPath { get; set; }
+
     public List<string> AlwaysIncludedNotes { get; set; } = [];
     public string TaskIdPattern { get; set; } = "";
     public string ClaudeWorkingDirectory { get; set; } = "";
@@ -248,6 +254,7 @@ public sealed class ProjectPreset
         AzureProject = settings.AzureProject,
         Name = name,
         ProjectPath = settings.ProjectPath,
+        SharedNotesPath = settings.SharedNotesPath,
         AlwaysIncludedNotes = [.. settings.AlwaysIncludedNotes],
         TaskIdPattern = settings.TaskIdPattern,
         ClaudeWorkingDirectory = settings.Claude.WorkingDirectory,
@@ -267,6 +274,11 @@ public sealed class ProjectPreset
     public void ApplyTo(BuddySettings settings)
     {
         settings.ProjectPath = ProjectPath;
+        if (SharedNotesPath is not null)
+        {
+            settings.SharedNotesPath = SharedNotesPath;
+        }
+
         settings.AlwaysIncludedNotes = [.. AlwaysIncludedNotes];
         if (!string.IsNullOrWhiteSpace(TaskIdPattern))
         {
@@ -291,17 +303,31 @@ public sealed class ProjectPreset
         settings.ActivePreset = Name;
     }
 
+    private static bool SharesParent(string shared, string vault)
+    {
+        if (string.IsNullOrWhiteSpace(shared) || string.IsNullOrWhiteSpace(vault))
+        {
+            return false;
+        }
+
+        static string? Parent(string path) => System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path).TrimEnd('/', '\\'));
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return Parent(shared) is { } a && Parent(vault) is { } b && string.Equals(a, b, comparison);
+    }
+
     /// <summary>Notes of the flow template included in the local model's context when they exist in the vault.</summary>
     public static readonly string[] FlowNotes = ["Stato attuale.md", "To-Do.md", "Da controllare.md"];
 
     /// <summary>
     /// A new project: its own vault and repository, the conventions (ID format, commit and PR instructions) taken from
-    /// the current settings, and the flow notes the vault has as always-included notes.
+    /// the current settings, and the flow notes the vault has as always-included notes. The current shared notes are
+    /// kept only when they sit next to the new vault (Shard/Comune for Shard/SupportTool): another company's are not.
     /// </summary>
     public static ProjectPreset New(string name, string vault, string repo, BuddySettings current) => new()
     {
         Name = name.Trim(),
         ProjectPath = vault,
+        SharedNotesPath = SharesParent(current.SharedNotesPath, vault) ? current.SharedNotesPath : "",
         AlwaysIncludedNotes = FlowNotes.Where(n => File.Exists(System.IO.Path.Combine(vault, n))).ToList(),
         TaskIdPattern = current.TaskIdPattern,
         ClaudeWorkingDirectory = repo,

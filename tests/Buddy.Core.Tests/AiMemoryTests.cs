@@ -204,6 +204,64 @@ public class AiMemoryTests
     }
 
     [Test]
+    public void Context_ideas_and_open_points_are_parsed_and_saved_apart_from_tasks()
+    {
+        const string answer = """
+            {"elementi": [
+              {"tipo": "contesto", "testo": "Il cliente vuole il portale online entro marzo"},
+              {"tipo": "idea", "testo": "Accesso anche con CIE", "perche": "dipende dal costo"},
+              {"tipo": "aperto", "testo": "Chi approva i rimborsi sopra mille euro?"}
+            ]}
+            """;
+        var items = Memory.Parse(answer, Team)!;
+        Assert.That(items.Select(i => i.Kind), Is.EqualTo(new[] { "contesto", "idea", "aperto" }));
+        Note("To-do Appunti", "# To-do Appunti\n\n## Appunti\n\n- 2026-12-01 · vecchio appunto\n");
+
+        foreach (var item in items)
+        {
+            Assert.That(Memory.Save(item, _root, Notes(), Today, "conversazione del 3 dic", "abc").Change, Is.Not.Null);
+        }
+
+        var context = File.ReadAllText(Path.Combine(_root, "Contesto.md")).Replace("\r\n", "\n");
+        var open = context.IndexOf("## Punti aperti", StringComparison.Ordinal);
+        Assert.That(context.IndexOf("portale online entro marzo", StringComparison.Ordinal), Is.InRange(0, open));
+        Assert.That(context.IndexOf("rimborsi sopra mille", StringComparison.Ordinal), Is.GreaterThan(open));
+        var appunti = File.ReadAllText(Path.Combine(_root, "To-do Appunti.md"));
+        Assert.That(appunti, Does.Contain("- 2026-12-03 · 💡 Accesso anche con CIE").And.Contain("non ancora decisa: dipende dal costo"));
+        Assert.That(Notes().Select(n => n.Title), Has.None.EqualTo("To-Do"), "an idea is never a task");
+    }
+
+    [Test]
+    public void Conversations_with_only_the_local_model_are_read_too()
+    {
+        var talk = new List<Buddy.Core.Chat.ChatEntry>();
+        for (var i = 0; i < Memory.MinUserTurns; i++)
+        {
+            talk.Add(new(Buddy.Core.Chat.Speaker.User, $"domanda {i}"));
+            talk.Add(new(Buddy.Core.Chat.Speaker.Local, $"risposta {i}"));
+        }
+
+        Assert.That(Memory.WorthReading(talk), Is.True);
+        Assert.That(Memory.WorthReading(talk.Where(e => e.Speaker == Buddy.Core.Chat.Speaker.User).ToList()), Is.False);
+    }
+
+    [Test]
+    public void The_digest_for_claude_has_the_latest_decisions_context_and_open_points()
+    {
+        Assert.That(Memory.Digest(Notes()), Is.Null, "nothing written yet");
+        Note("Decisioni", "# Decisioni\n\n```\n- 2000-01-01 · esempio — Perché: x\n```\n\n## Voci\n\n- 2026-12-02 · Accesso solo con SPID — Perché: richiesta del cliente\n");
+        Note("Contesto", Memory.ContextTemplate.Replace("## Voci\n", "## Voci\n\n- Il portale va online entro marzo\n")
+            .Replace("## Punti aperti\n", "## Punti aperti\n\n- Chi approva i rimborsi?\n  - dettaglio\n"));
+
+        var digest = Memory.Digest(Notes())!;
+
+        Assert.That(digest, Does.Contain("Accesso solo con SPID").And.Contain("entro marzo").And.Contain("Chi approva i rimborsi?"));
+        Assert.That(digest, Does.Not.Contain("esempio").And.Not.Contain("dettaglio"));
+        Assert.That(digest, Does.Contain("non sono task"));
+        Assert.That(Memory.Digest(Notes(), maxChars: 50)!.Length, Is.LessThanOrEqualTo(55));
+    }
+
+    [Test]
     public void A_person_is_not_saved_without_the_people_note()
     {
         var (line, change) = Memory.Save(new MemoryItem("persona", "meglio Teams", "Mario Rossi", "note"), _root, [], Today, "s", null);

@@ -154,6 +154,9 @@ public sealed partial class AssistantCommands(VaultIndex vault, GitRepo repo, IO
         return doc is null ? null : (doc.Done, doc.Total, doc.RelativePath);
     }
 
+    /// <summary>What the project remembers from past conversations, for Claude's system prompt; null when nothing.</summary>
+    public string? ProjectMemory() => vault.IsAvailable ? Memory.Digest(vault.Notes) : null;
+
     /// <summary>The open appunti of To-do Appunti (title and nested lines), at most <paramref name="max"/>.</summary>
     public IReadOnlyList<string> OpenAppunti(int max = 20)
     {
