@@ -79,12 +79,17 @@ public sealed class GitRepo(IOptions<BuddySettings> options, TimeProvider clock)
         return files;
     }
 
-    /// <summary>Diff of tracked changes against HEAD, truncated to <paramref name="maxChars"/>; untracked files are listed by name.</summary>
-    public async Task<string> GetDiffAsync(int maxChars, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Diff of tracked changes against HEAD, truncated to <paramref name="maxChars"/>; untracked files are listed by name.
+    /// The <paramref name="excluded"/> paths (private notes) are left out entirely: their text never reaches a model.
+    /// </summary>
+    public async Task<string> GetDiffAsync(int maxChars, IReadOnlyCollection<string>? excluded = null, CancellationToken cancellationToken = default)
     {
-        var stat = await RunAsync(["diff", "HEAD", "--stat"], cancellationToken);
-        var diff = await RunAsync(["diff", "HEAD", "--no-color", "--unified=2"], cancellationToken);
-        var untracked = (await GetChangesAsync(cancellationToken)).Where(f => f.Status == "nuovo").Select(f => f.Path).ToList();
+        string[] pathspec = excluded is { Count: > 0 } ? ["--", ".", .. excluded.Select(p => $":(exclude,literal){p}")] : [];
+        var stat = await RunAsync(["diff", "HEAD", "--stat", .. pathspec], cancellationToken);
+        var diff = await RunAsync(["diff", "HEAD", "--no-color", "--unified=2", .. pathspec], cancellationToken);
+        var untracked = (await GetChangesAsync(cancellationToken)).Where(f => f.Status == "nuovo").Select(f => f.Path)
+            .Where(p => excluded?.Contains(p) != true).ToList();
 
         var sb = new StringBuilder();
         sb.AppendLine(stat.Output.Trim());

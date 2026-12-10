@@ -63,10 +63,36 @@ Impostazioni → Mentore e voce.
 | Weekly retro | On the chosen day Claude writes `Retro/<year>-W<week>.md` from the diary, the vault and your commits, with one strength and one habit to work on. |
 | Trends | The buddy counts, per week, active hours at the PC, focus blocks, check-ins, pills, reviews, chats, approaches and tasks delegated (/lavora) or done with a guide (/guidami): after three delegated in a week it suggests doing the next with /guidami (`/andamento` shows the last 4 weeks; `/competenze` the skills map from the pills and their reviews). The retro also proposes a **weekly challenge**, a small practical exercise on your code, and checks the next week whether you did it. The retro adds a row to `Andamento.md` (average mood, hours, focus, reviews, whether last week's habit was kept) and compares the week with the previous ones. |
 | Do not disturb | The mentor stays quiet while another app uses the microphone (a call), an app is full screen or presenting, or "do not disturb" is on (see the table above for what each system detects); due messages wait until you are free. Pills, reviews and friendly chats also wait until the chat has been quiet for a while after you worked with Claude or the local model (20 minutes by default, Impostazioni → Mentore). |
+| Daily limit and 👍/👎 | Besides check-in, check-out and the retro, the mentor writes on its own at most 4 times a day (pills, reviews, chats, breaks, task retros, tips; Impostazioni → Mentore, 0 = no limit): the rest waits for tomorrow. Its unasked messages carry 👍/👎; a kind with clearly more 👎 comes half as often. `/andamento` and `/funzioni` show the votes. |
+| Tip of the day | Once a working day, after the check-in, a feature of the buddy you never used, with **Prova**. `/funzioni` lists what you use (commands, skills, project window pages: counts only, in `<data>/usage.json`), what you have not used for 60 days and what you never tried. |
+| Old episodes | Once a month the mentor proposes removing the episodes older than 12 months (Impostazioni → Mentore; with ↶ Annulla): notes about colleagues should not be kept forever. |
+| Pause and backup | `/mentore pausa [giorni]` silences the mentor for a few days (3 by default, at most 60; `/mentore riprendi` to come back), for holidays or busy weeks. `/backup` zips the journal folder (and the episodes, if they sit in the project) into `<data>/backups`, keeping the last 10: these notes are outside the shared vault, so nothing else keeps a copy. |
 
 Your answers are written by Claude (one-shot `claude -p` with a cheap model) into the journal folder only: writing
 elsewhere is denied by the CLI. Commands: `/checkin`, `/checkout`, `/pillola`, `/ripasso`, `/chiacchiera`, `/retro`,
-`/focus`, `/andamento`, `/salta`, `/mentore`.
+`/focus`, `/andamento`, `/funzioni`, `/salute`, `/backup`, `/salta`, `/mentore`.
+
+**Health check.** At startup the buddy checks Ollama and its model, the Claude CLI, the vault, the repository, the
+journal folder, Whisper, `pdftotext`, `gh`, whether you are logged in to Claude and where the private notes are; problems are said once (again only when
+they change), `/salute` shows the whole list with how to fix each one.
+
+**Private notes.** Episodi, Profilo, Pillole, Andamento, Persone, Persone (privato), Registro, Trascrizioni and the Diario are never meant
+for a commit: `/commit` warns when one of them is among the changes (whatever the *File da non committare* list says)
+and tells Claude to leave it out; their changes are also taken out of the diff sent to the models. The health check also warns when the episodes sit in the project folder for lack of
+a journal, when the vault or the journal is inside the repository, or when the journal is in a synced folder
+(OneDrive, Dropbox…).
+
+**Simple mode** (first-run wizard, or Impostazioni, next to *Risposte rapide*): hides the advanced pages of the project window
+(Persone, Episodi, Registro, Impegni, Trascrizioni, Grafo, Flusso, Costi, PR, Test web, Modifiche dell'AI) and leaves the
+people commands out of the suggestions (they still work when typed); the mentor does not bring up people.
+
+**🧭 Funzioni** (project window, under Andamento): every feature with how often you used it and **▶ Prova** for the
+never-tried ones, and every page with **🙈 Nascondi** to take the ones you never open out of the side bar (they stay
+in Ctrl+K).
+
+**Example project.** Without a project yet, the first-run wizard offers to create *Progetto di esempio* next to your
+projects: the flow template with a few invented tasks, notes, a decision, a term and two people, to look around the
+board and the pages. Delete its folder when you no longer need it.
 
 ## Voice
 
@@ -131,7 +157,9 @@ the settings window), which overrides them. Window position is kept in `<data>/s
   committed, manual tests to do; `/appunto testo` or **Shift+🎤** puts a line in *To-do Appunti*; `/commit` warns about
   the files you never commit (Impostazioni → *File da non committare*); past the **daily budget** (5 $ by default) the
   buddy offers a lighter model; the model menu has *Scelta automatica* (Haiku for short questions, Opus for /lavora and
-  /analisi); `/log` shows the latest warnings and errors.
+  /analisi); `/log` shows the latest warnings and errors; `/segnala [cosa è successo]` prepares the text of a bug
+  report (version, system, what is configured, the latest errors) with paths, names, emails and keys taken out, to
+  read and paste in an issue: nothing is sent.
   And: **Ctrl+ / Ctrl- / Ctrl+0** (or Ctrl+wheel) change the size of the messages; **📌** pins a message in a strip at
   the top; **💾** saves an answer as a note in one of your pages (Pagine/Da Claude by default); **request templates**:
   `/modelli nome = testo` (with `{testo}` for what follows), then `/nome …`; `/modelli` lists them.
@@ -203,7 +231,8 @@ the settings window), which overrides them. Window position is kept in `<data>/s
     adds one, and a click on a person (or choosing them in Ctrl+K) opens the same form filled in to edit them
     (*📄 Apri la nota* shows the note as written). Two more
     fields describe how to work together: **Rapporto** (ottimo, buono, da costruire, delicato, critico: what is needed, not a
-    judgement) and **Come comunicare** (what works with them). The buddy and Claude use them to suggest how to prepare a
+    judgement) and **Come comunicare** (what works with them), kept apart in `Persone (privato).md` in the journal
+    folder, not in the shared vault (the mentor offers, once, to move the existing ones there with one click). The buddy and Claude use them to suggest how to prepare a
     conversation and to adapt drafts, and never quote them outside the vault; the evening check-out asks how it went
     with whoever you heard today when the relationship needs care. Ask the buddy «con chi parlo dei permessi?» or name someone (also by nickname) and the local model gets
     their cards, to suggest who to contact and when. **👤 Chi…** in a card's panel sets `[chi:: Chicca]` (the person the
@@ -249,6 +278,8 @@ the settings window), which overrides them. Window position is kept in `<data>/s
 - **Claude usage**: `/uso` in the chat, the header of the chat and the project window's side bar show today's cost
   (with a Pro/Max plan it is the equivalent API price) and the plan limits Claude Code reports (5-hour and weekly
   windows, reset time). The per-turn cost in the chat is now the turn's own (the CLI reports a running total).
+  `/uso` also splits the month by feature (/lavora, chat, mentore, trascrizioni, idee…): the one-shot calls (`claude -p`)
+  are counted too, in today's total and in the daily budget.
 - **Accents on Linux** with a US International keyboard: Buddy composes the dead keys itself (' + e = é, ` + a = à,
   ' + space = '), since X11 apps under Wayland do not reach IBus.
 - **Images and files in the chat**: paste a screenshot with Ctrl+V in the input (text pastes as usual), drag images
@@ -313,8 +344,14 @@ working (Claude), alert (permission request), error.
 - **Backup.** `Impostazioni → Esporta backup…` (bottom left) saves a zip with the data folder (settings, saved
   conversations, chat history, mentor state, router corrections, votes, drafts) under `dati/` and the mentor's journal
   under `diario/`. The Jira and Azure DevOps tokens, the Whisper models, the search cache and the logs are left out;
-  the project vaults stay in their Obsidian folders. To restore: close Buddy, copy `dati/` back into `<data>` (and the
-  journal into its folder), start it again. The zip carries the same steps in `LEGGIMI.txt`.
+  the project vaults stay in their Obsidian folders. With a **password** the backup is a `.buddybackup` file
+  (AES-GCM, key from the password with PBKDF2): the journal and the notes about colleagues travel in it, so this is
+  the one to take off the PC; a lost password cannot be recovered. **Ripristina…** (next to it) takes a zip or a
+  `.buddybackup`, restarts the buddy and puts the files back before anything reads them; the data it replaces stays in
+  `<data>/prima-del-ripristino-<date>.zip`. By hand: close Buddy, copy `dati/` back into `<data>` (and the journal into
+  its folder), start it again (the steps are also in `LEGGIMI.txt`).
+- **Accessibility.** Buttons made of an icon or an emoji are named for screen readers (their tooltip, or their text
+  without the emoji). `Impostazioni → Aspetto` has an **Alto contrasto** theme (white on black, every text above 7:1).
 - **Theme.** `Impostazioni → Aspetto → Segui il tema del sistema` switches every open window to the chosen dark
   theme while the desktop is dark, and back.
 
@@ -350,8 +387,12 @@ The copy remembers its sources (`buddy-source.txt`): build as usual, the buddy a
 live in the user's settings folder), and *Avvia con Windows* follows the installed copy.
 
 **Releases.** Pushing a tag `v*` (e.g. `git tag v1.0.0 && git push origin v1.0.0`) runs
-`.github/workflows/release.yml`: tests, then self-contained builds for `win-x64` and `linux-x64` attached as zips to a
-GitHub release.
+`.github/workflows/release.yml`: tests, then self-contained builds for `win-x64` and `linux-x64` attached to a GitHub
+release as zips, a **Windows installer** (`packaging/windows/buddy.iss`, Inno Setup, per-user: no administrator rights,
+`%LOCALAPPDATA%\Programs\Buddy`) and a **Linux AppImage** (`packaging/linux/appimage.sh`). With the secrets
+`WINDOWS_CERT_PFX` (the certificate, base64) and `WINDOWS_CERT_PASSWORD` the exe and the installer are signed. A copy
+installed from a release asks GitHub once a day whether a newer one is out and says so in the chat, once per version
+(Impostazioni → *Avvisami quando esce una versione nuova*); copies built from the sources use `/aggiorna` instead.
 
 **CI.** `.github/workflows/ci.yml` builds and runs every test on Windows and Linux for each push to `master` and each
 pull request. Line endings are LF everywhere (`.gitattributes`, `.cmd` files excepted), so tests on multi-line text do
@@ -367,9 +408,18 @@ dotnet run --project tests/Buddy.Evals                         # ogni caso al su
 dotnet run --project tests/Buddy.Evals -- --filter people/ --model sonnet   # solo alcuni casi, con un altro modello
 ```
 
+Prima di un rilascio, o dopo aver cambiato un prompt, `pwsh scripts/evals.ps1` (Linux: `sh scripts/evals.sh`) controlla
+che Ollama risponda ed esegue solo i casi del modello locale (`--local-only`, gratis); `-All` / `EVALS_ALL=1` anche quelli
+per Claude.
+
 Prompt, risposte e la tabella dei risultati finiscono in `tests/Buddy.Evals/results/<data-ora>/` (ignorata da git): due
-esecuzioni si confrontano file per file. Esce con 1 se un caso non è valido o fallisce. Di norma usa i prompt dell'app;
+esecuzioni si confrontano file per file, e alla fine si legge cosa è cambiato rispetto al giro prima (un caso passato da
+OK a FALLITO è un prompt peggiorato). Esce con 1 se un caso non è valido o fallisce. Di norma usa i prompt dell'app;
 `--user-prompts` usa anche le copie personali in `<data>/prompts`.
+
+In GitHub il workflow **Evals** (`.github/workflows/evals.yml`) li esegue con i modelli veri ogni lunedì e a mano
+(*Run workflow*, con un filtro facoltativo): installa Claude Code e Ollama sul runner e allega le risposte. Serve il secret
+`ANTHROPIC_API_KEY` del repository.
 
 **Changing the look.** Colours, fonts and form styles are in `src/Buddy.App/Theme.axaml`; each window has its
 `.axaml`. With the *Avalonia for VS Code* extension (or JetBrains Rider) the `.axaml` files have a live preview,

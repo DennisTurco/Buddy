@@ -222,6 +222,11 @@ public partial class ProjectWindow
     /// <summary>A card's own action the board runs: tick or untick a commitment.</summary>
     private async Task RunLocalCardActionAsync(string local)
     {
+        if (await RunFeatureActionAsync(local))
+        {
+            return;
+        }
+
         if (local.StartsWith(SaidDone, StringComparison.Ordinal))
         {
             await SetSaidDoneAsync(local[SaidDone.Length..], done: true);

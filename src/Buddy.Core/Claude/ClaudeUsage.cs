@@ -100,6 +100,10 @@ public sealed class ClaudeUsage(TimeProvider clock)
 
             LimitsReadAt = _limits.Count > 0 ? saved?.LimitsReadAt : null;
             _requests.AddRange(saved?.Requests ?? []);
+            foreach (var (month, stats) in saved?.Features ?? [])
+            {
+                _features[month] = new Dictionary<string, ModelStat>(stats, StringComparer.OrdinalIgnoreCase);
+            }
 
             if (saved is not null && saved.Day == Today)
             {
@@ -143,11 +147,75 @@ public sealed class ClaudeUsage(TimeProvider clock)
 
             TodayCost += Math.Max(0, cost);
             TodayTurns++;
+            AddToFeature(FeatureOf(request?.Request), cost);
         }
 
         Save();
         TurnAdded?.Invoke();
         Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// A one-off call (claude -p: the mentor, a call's transcript, the ideas…): counted in today's spending and under
+    /// <paramref name="feature"/>, not as a chat turn (the per-turn averages stay the chat's own).
+    /// </summary>
+    public void AddBackground(decimal cost, string feature)
+    {
+        lock (_gate)
+        {
+            var today = _days.GetValueOrDefault(Today) ?? new ModelStat(0, 0);
+            _days[Today] = today with { Cost = today.Cost + Math.Max(0, cost) };
+            if (Day != Today)
+            {
+                Day = Today;
+                TodayCost = 0;
+                TodayTurns = 0;
+            }
+
+            TodayCost += Math.Max(0, cost);
+            AddToFeature(feature, cost);
+        }
+
+        Save();
+        Changed?.Invoke();
+    }
+
+    /// <summary>How many months of spending per feature are kept.</summary>
+    public const int KeptMonths = 6;
+
+    /// <summary>Month («2026-12») → feature («/lavora», «chat», «mentore»…) → turns and cost.</summary>
+    private readonly Dictionary<string, Dictionary<string, ModelStat>> _features = [];
+
+    /// <summary>Spending per feature in the month of <paramref name="day"/>, most expensive first.</summary>
+    public IReadOnlyList<(string Feature, ModelStat Stat)> FeaturesIn(DateOnly day)
+    {
+        lock (_gate)
+        {
+            return _features.TryGetValue(day.ToString("yyyy-MM", CultureInfo.InvariantCulture), out var month)
+                ? month.Select(f => (f.Key, f.Value)).OrderByDescending(f => f.Value.Cost).ToList()
+                : [];
+        }
+    }
+
+    /// <summary>The feature a chat request belongs to: its command («/lavora NUSR-1» → «/lavora»), else «chat».</summary>
+    public static string FeatureOf(string? request)
+    {
+        var text = request?.TrimStart() ?? "";
+        return text.StartsWith('/') && text.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries) is [var command, ..] && command.Length > 1
+            ? command.ToLowerInvariant()
+            : "chat";
+    }
+
+    private void AddToFeature(string feature, decimal cost)
+    {
+        var month = Today.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+        if (!_features.TryGetValue(month, out var stats))
+        {
+            _features[month] = stats = new Dictionary<string, ModelStat>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        var stat = stats.GetValueOrDefault(feature) ?? new ModelStat(0, 0);
+        stats[feature] = new ModelStat(stat.Turns + 1, stat.Cost + Math.Max(0, cost));
     }
 
     public void Update(ClaudeRateLimit limit)
@@ -213,6 +281,14 @@ public sealed class ClaudeUsage(TimeProvider clock)
             lines.Add($"⚠ {problem}" + (limits.Count > 0 && LimitsReadAt is { } read ? $" (dati delle {read.ToLocalTime():H:mm})" : ""));
         }
 
+        if (FeaturesIn(Today) is { Count: > 0 } features)
+        {
+            var shown = features.Take(8).Select(f => $"{f.Feature} {f.Stat.Cost.ToString("0.00", Italian)} $ ({f.Stat.Turns})");
+            lines.Add($"**Questo mese per funzione**: {string.Join(" · ", shown)}"
+                      + (features.Count > 8 ? $" e altre {features.Count - 8}" : "")
+                      + ". Mentore, trascrizioni e idee sono chiamate a parte (claude -p).");
+        }
+
         return string.Join("\n", lines);
     }
 
@@ -237,14 +313,17 @@ public sealed class ClaudeUsage(TimeProvider clock)
         {
             List<SavedLimit> limits;
             List<RequestRecord> requests;
+            Dictionary<string, Dictionary<string, ModelStat>> features;
             lock (_gate)
             {
                 limits = _limits.Values.Select(l => new SavedLimit(l.Type, l.Status, l.Utilization, l.ResetsAt, l.Model)).ToList();
                 requests = [.. _requests];
+                features = _features.OrderByDescending(m => m.Key).Take(KeptMonths)
+                    .ToDictionary(m => m.Key, m => new Dictionary<string, ModelStat>(m.Value, StringComparer.OrdinalIgnoreCase));
             }
 
             File.WriteAllText(_path, JsonSerializer.Serialize(new Saved(Day, TodayCost, TodayTurns, new Dictionary<string, ModelStat>(_models),
-                new Dictionary<DateOnly, ModelStat>(_days.Where(d => d.Key.DayNumber >= Today.DayNumber - KeptDays)), limits, LimitsReadAt, requests), Json));
+                new Dictionary<DateOnly, ModelStat>(_days.Where(d => d.Key.DayNumber >= Today.DayNumber - KeptDays)), limits, LimitsReadAt, requests, features), Json));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -253,7 +332,7 @@ public sealed class ClaudeUsage(TimeProvider clock)
 
     private sealed record Saved(DateOnly Day, decimal Cost, int Turns, Dictionary<string, ModelStat>? Models = null,
         Dictionary<DateOnly, ModelStat>? Days = null, List<SavedLimit>? Limits = null, DateTimeOffset? LimitsReadAt = null,
-        List<RequestRecord>? Requests = null);
+        List<RequestRecord>? Requests = null, Dictionary<string, Dictionary<string, ModelStat>>? Features = null);
 
     private sealed record SavedLimit(string Type, string Status, double? Utilization, DateTimeOffset? ResetsAt, string? Model);
 

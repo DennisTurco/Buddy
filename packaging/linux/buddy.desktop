@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Buddy
+Comment=Compagno di scrivania e mentore
+Exec=Buddy.App
+Icon=buddy
+Categories=Utility;Development;
+Terminal=false
+StartupWMClass=Buddy.App

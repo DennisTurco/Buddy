@@ -245,7 +245,18 @@ public sealed partial class AssistantCommands(VaultIndex vault, GitRepo repo, IO
     public async Task<IReadOnlyList<string>> DoNotCommitChangesAsync()
     {
         var rules = Settings.Claude.DoNotCommit.Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => r.Trim().Replace('\\', '/')).ToList();
-        if (rules.Count == 0 || !repo.IsAvailable)
+        return rules.Count == 0 ? [] : await ChangesMatchingAsync(rules);
+    }
+
+    /// <summary>
+    /// Changed files that are private notes (episodes, profile, people's cards, the registry, calls: see
+    /// <see cref="Vault.PrivateNotes.CommitRules"/>): never to commit, whatever the user's list says.
+    /// </summary>
+    public Task<IReadOnlyList<string>> PrivateNoteChangesAsync() => ChangesMatchingAsync(Vault.PrivateNotes.CommitRules);
+
+    private async Task<IReadOnlyList<string>> ChangesMatchingAsync(IReadOnlyList<string> rules)
+    {
+        if (!repo.IsAvailable)
         {
             return [];
         }
@@ -290,7 +301,8 @@ public sealed partial class AssistantCommands(VaultIndex vault, GitRepo repo, IO
             sb.AppendLine().AppendLine("TEMPLATE DELLA PR:").AppendLine(template);
         }
 
-        sb.AppendLine().AppendLine("MODIFICHE:").AppendLine(await repo.GetDiffAsync(maxChars: 40_000));
+        // Private notes (episodes, people, calls…) are left out of the diff: their text is never sent to a model.
+        sb.AppendLine().AppendLine("MODIFICHE:").AppendLine(await repo.GetDiffAsync(maxChars: 40_000, excluded: await PrivateNoteChangesAsync()));
         return (sb.ToString(), null);
     }
 

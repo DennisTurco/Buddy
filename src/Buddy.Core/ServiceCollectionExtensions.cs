@@ -27,6 +27,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Claude.ClaudePlanUsage>();
         services.AddSingleton<Claude.ClaudeAuth>();
         services.AddSingleton<Claude.ClaudeOneShot>();
+        services.AddSingleton(_ => new Chat.FeatureUsage(Chat.FeatureUsage.DefaultPath));
         services.AddSingleton<Mentor.MentorService>();
         services.AddSingleton<Conversation>();
         return services;

@@ -21,6 +21,7 @@ public partial class ProjectWindow
 
     internal void OpenPalette()
     {
+        FeatureUsed?.Invoke("page:palette");
         Palette.IsVisible = true;
         PaletteBox.Text = "";
         PaletteBox.Focus();

@@ -11,10 +11,11 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 
 // Prompt test cases: dotnet run --project tests/Buddy.Evals -- [--dry-run] [--filter people/call] [--model haiku|sonnet|<ollama model>]
-// [--user-prompts]. Exit code 1 when a case file is invalid or a case fails.
+// [--user-prompts] [--local-only]. Exit code 1 when a case file is invalid or a case fails.
 Console.OutputEncoding = Encoding.UTF8;
 var dryRun = args.Contains("--dry-run");
 var userPrompts = args.Contains("--user-prompts");
+var localOnly = args.Contains("--local-only");
 string? Option(string name) => args.SkipWhile(a => a != name).Skip(1).FirstOrDefault();
 var filter = Option("--filter");
 var modelOption = Option("--model");
@@ -26,6 +27,7 @@ if (args.Contains("--help") || args.Contains("-h"))
           --filter TESTO   solo i casi il cui nome contiene TESTO (es. people/ o call-clean)
           --model NOME     haiku, sonnet, opus o un modello Claude: tutto a Claude; altro: il modello Ollama
           --user-prompts   usa anche i prompt personalizzati in <data>/prompts (di solito solo quelli dell'app)
+          --local-only     solo i casi del modello locale (gratis): quelli per Claude si saltano
         """);
     return 0;
 }
@@ -102,6 +104,12 @@ foreach (var evalCase in cases)
     }
 
     var (backend, model) = Model(kind, modelOption, settings);
+    if (localOnly && backend == "claude")
+    {
+        rows.Add(new Row(evalCase.Name, $"{backend} {model}", "saltato", [], TimeSpan.Zero));
+        continue;
+    }
+
     if (dryRun)
     {
         rows.Add(new Row(evalCase.Name, $"{backend} {model}", "pronto", [], TimeSpan.Zero));
@@ -174,7 +182,14 @@ var invalid = rows.Count(r => r.Outcome == "NON VALIDO");
 var failedRows = rows.Count(r => r.Outcome is "FALLITO" or "ERRORE");
 var passed = rows.Count(r => r.Outcome == "OK");
 table.AppendLine().AppendLine($"{rows.Count} casi · {passed} ok · {failedRows} falliti · {invalid} non validi"
-                               + (dryRun ? $" · {rows.Count(r => r.Outcome == "pronto")} pronti (dry run: nessun modello chiamato)" : ""));
+                               + (dryRun ? $" · {rows.Count(r => r.Outcome == "pronto")} pronti (dry run: nessun modello chiamato)" : "")
+                               + (localOnly ? $" · {rows.Count(r => r.Outcome == "saltato")} saltati (Claude)" : ""));
+var changes = dryRun ? [] : ChangesSince(Path.Combine(project, "results"), stamp, rows);
+if (changes.Count > 0)
+{
+    table.AppendLine().AppendLine("Rispetto al giro prima:").AppendLine(string.Join(Environment.NewLine, changes.Select(c => "- " + c)));
+}
+
 await File.WriteAllTextAsync(Path.Combine(results, "risultati.md"), table.ToString());
 
 Console.WriteLine();
@@ -188,9 +203,36 @@ foreach (var row in rows)
 }
 
 Console.WriteLine();
-Console.WriteLine(table.ToString().Split('\n').Last(l => l.Trim().Length > 0));
+Console.WriteLine(table.ToString().Split('\n').Last(l => l.StartsWith($"{rows.Count} casi", StringComparison.Ordinal)));
+foreach (var change in changes)
+{
+    Console.WriteLine("  " + change);
+}
+
 Console.WriteLine($"Prompt e risposte in {results}");
 return invalid > 0 || failedRows > 0 ? 1 : 0;
+
+// What changed since the last real run (not dry): a case that passed and now fails is a prompt that got worse.
+static List<string> ChangesSince(string resultsRoot, string current, IReadOnlyList<Row> rows)
+{
+    var previous = Directory.Exists(resultsRoot)
+        ? Directory.EnumerateDirectories(resultsRoot).Select(Path.GetFileName).OfType<string>()
+            .Where(n => n != current && !n.EndsWith("-dry", StringComparison.Ordinal)).Order(StringComparer.Ordinal).LastOrDefault()
+        : null;
+    var file = previous is null ? null : Path.Combine(resultsRoot, previous, "risultati.md");
+    if (file is null || !File.Exists(file))
+    {
+        return [];
+    }
+
+    var before = File.ReadLines(file)
+        .Select(l => l.Split('|'))
+        .Where(p => p.Length > 4 && p[1].Trim() is { Length: > 0 } n && n != "Caso" && !n.StartsWith("---", StringComparison.Ordinal))
+        .ToDictionary(p => p[1].Trim(), p => p[3].Trim());
+    return rows.Where(r => r.Outcome is "OK" or "FALLITO" or "ERRORE" && before.TryGetValue(r.Name, out var was) && was != r.Outcome && was is "OK" or "FALLITO" or "ERRORE")
+        .Select(r => $"{r.Name}: {before[r.Name]} → {r.Outcome}{(r.Outcome == "OK" ? "" : "  ⚠")}")
+        .ToList();
+}
 
 // Which model answers: the kind's own by default ("haiku" → Claude, "local" → the configured Ollama model), or --model
 // for every case (a Claude alias or "claude-…" → Claude; anything else → that Ollama model).

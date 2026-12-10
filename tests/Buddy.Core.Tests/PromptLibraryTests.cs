@@ -86,14 +86,23 @@ public class PromptLibraryTests
         }
     }
 
-    private static string RepoRoot()
+    /// <summary>
+    /// The folder of Buddy.sln: up from the test binaries, or (when they are built elsewhere with -p:OutDir) up from
+    /// this source file.
+    /// </summary>
+    private static string RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string here = "")
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Buddy.sln")))
+        foreach (var start in new[] { AppContext.BaseDirectory, Path.GetDirectoryName(here) ?? "" })
         {
-            dir = dir.Parent;
+            for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
+            {
+                if (File.Exists(Path.Combine(dir.FullName, "Buddy.sln")))
+                {
+                    return dir.FullName;
+                }
+            }
         }
 
-        return dir?.FullName ?? throw new DirectoryNotFoundException("Buddy.sln non trovato");
+        throw new DirectoryNotFoundException("Buddy.sln non trovato");
     }
 }

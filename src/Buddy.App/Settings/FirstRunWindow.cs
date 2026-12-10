@@ -29,6 +29,8 @@ public sealed class FirstRunWindow : Window
     private readonly TextBox _otherInterests = new();
     private readonly TextBox _journal = new();
     private readonly CheckBox _mentor = new() { Content = "Attiva il mentore (check-in, pillole, domande, compagnia)", IsChecked = true };
+    private readonly CheckBox _example = new() { Content = "Crea un progetto di esempio (task, note e persone inventati) per guardarti intorno" };
+    private readonly CheckBox _simple = new() { Content = "Modo semplice: per cominciare, nascondi le pagine avanzate (persone, episodi, registro, trascrizioni…)" };
 
     public FirstRunWindow(BuddySettings current)
     {
@@ -116,6 +118,19 @@ public sealed class FirstRunWindow : Window
         _mentor.Margin = new Thickness(0, 12, 0, 0);
         form.Children.Add(_mentor);
 
+        // A new user starts simple; repeating the wizard keeps the choice made.
+        _simple.IsChecked = !_settings.FirstRunCompleted || _settings.Assistant.SimpleMode;
+        _simple.Margin = new Thickness(0, 6, 0, 0);
+        form.Children.Add(_simple);
+
+        // Without a project yet the board would be empty: offer one to look around in.
+        if (string.IsNullOrWhiteSpace(_settings.ProjectPath) || !Directory.Exists(_settings.ProjectPath))
+        {
+            _example.IsChecked = true;
+            _example.Margin = new Thickness(0, 6, 0, 0);
+            form.Children.Add(_example);
+        }
+
         var start = new Button
         {
             Content = "Iniziamo",
@@ -144,7 +159,16 @@ public sealed class FirstRunWindow : Window
 
     private bool _finished;
 
-    private void Finish()
+    /// <summary>Where the example project goes (tests use a temporary folder).</summary>
+    internal string ExampleFolder { get; set; } = Buddy.Core.Vault.ExampleProject.DefaultFolder;
+
+    /// <summary>The wizard's example project box: shown only without a project.</summary>
+    internal CheckBox ExampleBox => _example;
+
+    /// <summary>The settings being filled in (a copy: returned by <see cref="ShowAndWaitAsync"/> when finished).</summary>
+    internal BuddySettings Result => _settings;
+
+    internal void Finish()
     {
         var mentor = _settings.Mentor;
         mentor.UserName = (_userName.Text ?? "").Trim();
@@ -166,9 +190,36 @@ public sealed class FirstRunWindow : Window
             .ToList();
         mentor.JournalPath = (_journal.Text ?? "").Trim();
         mentor.Enabled = _mentor.IsChecked == true;
+        _settings.Assistant.SimpleMode = _simple.IsChecked == true;
+        if (_example.IsChecked == true && _example.Parent is not null)
+        {
+            CreateExampleProject();
+        }
+
         _settings.FirstRunCompleted = true;
         _finished = true;
         Close();
+    }
+
+    /// <summary>
+    /// The example project becomes the current one (and, without a journal yet, gets one next to it). A failure only
+    /// leaves the buddy without a project, as it was.
+    /// </summary>
+    private void CreateExampleProject()
+    {
+        try
+        {
+            var folder = Buddy.Core.Vault.ExampleProject.Create(ExampleFolder, DateOnly.FromDateTime(DateTime.Now));
+            _settings.ProjectPath = folder;
+            if (string.IsNullOrWhiteSpace(_settings.Mentor.JournalPath))
+            {
+                _settings.Mentor.JournalPath = SuggestJournal(folder);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            System.Diagnostics.Trace.TraceWarning($"Progetto di esempio non creato: {ex.Message}");
+        }
     }
 
     /// <summary>"Personale/Buddy" in the root of the Obsidian vault that contains the project folder, if found.</summary>

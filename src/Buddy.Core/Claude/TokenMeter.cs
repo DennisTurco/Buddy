@@ -75,6 +75,9 @@ public sealed class TokenMeter(string? vaultPath, string? workingDirectory)
     private readonly List<Call> _calls = [];
     private readonly Dictionary<string, Tool> _tools = new(StringComparer.Ordinal);
     private readonly string? _vault = Normalize(vaultPath);
+
+    /// <summary>The vault as a full path, compared with full paths of files (on Windows "/home/u/vault" becomes "C:/home/u/vault").</summary>
+    private readonly string? _vaultFull = Normalize(FullPath(vaultPath));
     private readonly string? _workingDirectory = Normalize(workingDirectory);
 
     public int Calls
@@ -294,7 +297,20 @@ public sealed class TokenMeter(string? vaultPath, string? workingDirectory)
         {
         }
 
-        return full.Equals(_vault, StringComparison.OrdinalIgnoreCase) || full.StartsWith(_vault + "/", StringComparison.OrdinalIgnoreCase);
+        var vault = _vaultFull ?? _vault;
+        return full.Equals(vault, StringComparison.OrdinalIgnoreCase) || full.StartsWith(vault + "/", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string? FullPath(string? path)
+    {
+        try
+        {
+            return string.IsNullOrWhiteSpace(path) ? null : Path.GetFullPath(path);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return path;
+        }
     }
 
     private static string? Normalize(string? path) =>

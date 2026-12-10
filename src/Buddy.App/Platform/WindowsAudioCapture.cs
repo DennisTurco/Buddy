@@ -6,7 +6,7 @@ namespace Buddy.App.Platform;
 /// <summary>Records the default microphone through WinMM (NAudio), 16 kHz mono 16-bit.</summary>
 public sealed class WindowsAudioCapture : IAudioCapture
 {
-    private WaveInEvent? _recorder;
+    private WaveIn? _recorder;
     private MemoryStream? _audio;
     private readonly object _gate = new();
 
@@ -19,13 +19,13 @@ public sealed class WindowsAudioCapture : IAudioCapture
             return;
         }
 
-        if (WaveInEvent.DeviceCount == 0)
+        if (WaveIn.DeviceCount == 0)
         {
             throw new InvalidOperationException("Nessun microfono trovato.");
         }
 
         _audio = new MemoryStream();
-        _recorder = new WaveInEvent { WaveFormat = new WaveFormat(16_000, 16, 1), BufferMilliseconds = 100 };
+        _recorder = new WaveIn { WaveFormat = new WaveFormat(16_000, 16, 1), BufferMilliseconds = 100 };
         _recorder.DataAvailable += (_, e) =>
         {
             lock (_gate)

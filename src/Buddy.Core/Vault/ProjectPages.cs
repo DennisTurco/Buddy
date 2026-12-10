@@ -379,6 +379,7 @@ public static partial class Glossary
 /// "- **Come comunicare:** …" (what works with them: the buddy and Claude adapt suggestions and drafts to it); any
 /// other line joins the notes. "- **Id:** mario-rossi" is the person's stable key, written by Buddy: it never changes
 /// on a rename, and after a merge the ids of the cards joined in follow it ("- **Id:** mario-rossi, mrossi-dev").
+/// With a journal, "Rapporto" and "Come comunicare" are kept in its private note instead (<see cref="People.PrivatePath"/>).
 /// </summary>
 public sealed record Person(string Name, IReadOnlyList<string> Nicknames, string Role, string Description, string Notes, string Raw,
     DateOnly? LastContact = null, string Relationship = "", string Communication = "", IReadOnlyList<string>? Ids = null)
@@ -417,7 +418,11 @@ public static partial class People
     public const string Header =
         "# Persone\n\nLe persone del progetto: cosa fanno, di cosa si occupano e quando conviene sentirle.\n";
 
-    public static IReadOnlyList<Person> Parse(string content)
+    /// <summary>The people of the Persone note, with the private fields of the private note on them (<see cref="PrivatePath"/>).</summary>
+    public static IReadOnlyList<Person> Parse(string content) => WithPrivate(ParseShared(content));
+
+    /// <summary>The people as written in <paramref name="content"/> alone (the Persone note, a section, the private note).</summary>
+    private static IReadOnlyList<Person> ParseShared(string content)
     {
         var people = new List<Person>();
         var text = Decisions.StripExamples(content).ReplaceLineEndings("\n");
@@ -636,19 +641,26 @@ public static partial class People
     {
         var (existing, newline) = File.Exists(path) ? ReadNote(path) : (Header, "\n");
         var name = Heading().Match(section).Groups["name"].Value.Trim();
-        var people = Parse(existing);
+        var people = ParseShared(existing);
         if (people.Any(p => p.Name.Equals(name, StringComparison.CurrentCultureIgnoreCase)))
         {
             throw new IOException($"«{name}» è già nelle {Note}: modifica la sua scheda nella nota.");
         }
 
-        var added = Parse(section).FirstOrDefault();
-        if (added is not null && added.Id.Length == 0)
+        var added = ParseShared(section).FirstOrDefault();
+        PersonFields? withPrivate = null;
+        if (added is not null && (added.Id.Length == 0 || (PrivatePath is not null && HasPrivateValues(added.Fields))))
         {
-            section = Format(added.Fields with { Ids = [NewId(added.Name, people)] });
+            var fields = added.Fields with { Ids = added.Id.Length > 0 ? added.Ids : [NewId(added.Name, people)] };
+            section = FormatShared(fields);
+            withPrivate = fields;
         }
 
         WriteNote(path, WithIds(existing.TrimEnd() + "\n\n" + section), newline);
+        if (withPrivate is not null)
+        {
+            SavePrivate(withPrivate);
+        }
     }
 
     /// <summary>A new id from the name ("Mario Rossi" → "mario-rossi"), with "-2", "-3"… when taken.</summary>
@@ -676,7 +688,7 @@ public static partial class People
     public static string WithIds(string text)
     {
         text = text.ReplaceLineEndings("\n");
-        var people = Parse(text).ToList();
+        var people = ParseShared(text).ToList();
         if (people.All(p => p.Id.Length > 0))
         {
             return text;
@@ -687,7 +699,7 @@ public static partial class People
         var ids = new string?[sections.Count];
         for (var i = 0; i < sections.Count; i++)
         {
-            var person = Parse(text[sections[i].Start..sections[i].End]).FirstOrDefault();
+            var person = ParseShared(text[sections[i].Start..sections[i].End]).FirstOrDefault();
             if (person is { Id.Length: 0 })
             {
                 var id = NewId(person.Name, assigned);
@@ -770,7 +782,8 @@ public static partial class People
         var (start, end) = SectionOf(text, current);
         var section = text[start..end];
         var trailing = section[section.TrimEnd('\n').Length..];
-        WriteNote(path, WithIds(text[..start] + Format(person).TrimEnd('\n') + (trailing.Length > 0 ? trailing : "\n") + text[end..]), newline);
+        WriteNote(path, WithIds(text[..start] + FormatShared(person).TrimEnd('\n') + (trailing.Length > 0 ? trailing : "\n") + text[end..]), newline);
+        SavePrivate(person);
     }
 
     private static bool SameSection(string a, string b) =>
@@ -917,8 +930,9 @@ public static partial class People
         var (keptStart, keptEnd) = SectionOf(text, kept);
         var section = text[keptStart..keptEnd];
         var trailing = section[section.TrimEnd('\n').Length..];
-        text = WithIds(text[..keptStart] + Format(merged).TrimEnd('\n') + (trailing.Length > 0 ? trailing : "\n") + text[keptEnd..]);
+        text = WithIds(text[..keptStart] + FormatShared(merged).TrimEnd('\n') + (trailing.Length > 0 ? trailing : "\n") + text[keptEnd..]);
         WriteNote(path, text, newline);
+        SavePrivate(merged); // the duplicate's entry goes too: its ids are the kept card's now
         return Find(Parse(text), kept.Name)!;
     }
 
@@ -1019,7 +1033,7 @@ public static partial class People
         {
             foreach (var section in sections)
             {
-                if (Parse(text[section.Start..section.End]).FirstOrDefault()?.Ids?.Contains(person.Id, StringComparer.OrdinalIgnoreCase) == true)
+                if (ParseShared(text[section.Start..section.End]).FirstOrDefault()?.Ids?.Contains(person.Id, StringComparer.OrdinalIgnoreCase) == true)
                 {
                     return (section.Start, section.End);
                 }

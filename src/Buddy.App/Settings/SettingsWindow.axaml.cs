@@ -1,13 +1,10 @@
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
 using Avalonia.Media;
 using Buddy.App.Pet;
 using Buddy.Core;
 using Buddy.Core.Llm;
 using Buddy.Core.Mentor;
-using Buddy.Core.Vault;
 
 namespace Buddy.App.Settings;
 
@@ -135,187 +132,40 @@ public partial class SettingsWindow : Window
         _settings.Repo.Groups = Lines(Groups.Text);
     }
 
-    private void RefreshPresetList()
-    {
-        PresetList.ItemsSource = null;
-        PresetList.ItemsSource = _settings.Presets;
-        PresetList.SelectedItem = _settings.Presets.FirstOrDefault(p => p.Name == _settings.ActivePreset);
-    }
-
-    private async void OnPresetSaveCurrentClick(object? sender, RoutedEventArgs e)
-    {
-        var suggested = string.IsNullOrWhiteSpace(_settings.ActivePreset) ? Path.GetFileName(_settings.ProjectPath) : _settings.ActivePreset;
-        if (await Dialogs.AskAsync(this, "Nuovo preset", "Nome del progetto:", suggested) is not { } name)
-        {
-            return;
-        }
-
-        CollectProjectLists();
-        var preset = ProjectPreset.From(_settings, name);
-        var existing = _settings.Presets.FindIndex(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
-        if (existing >= 0)
-        {
-            _settings.Presets[existing] = preset;
-        }
-        else
-        {
-            _settings.Presets.Add(preset);
-        }
-
-        _settings.ActivePreset = name;
-        RefreshPresetList();
-    }
-
-    private void OnPresetLoadClick(object? sender, RoutedEventArgs e)
-    {
-        if (PresetList.SelectedItem is not ProjectPreset preset)
-        {
-            return;
-        }
-
-        CollectProjectLists(); // edits in the other tabs belong to the project being left
-        _settings.SwitchTo(preset);
-        RefreshBindings();
-        LoadProjectLists();
-        RefreshPresetList();
-        ShowPresetHint($"Premi Salva: Buddy si riavvia su «{preset.Name}».");
-    }
-
-    private async void OnPresetNewClick(object? sender, RoutedEventArgs e)
-    {
-        if (await new NewProjectWindow(_settings).ShowAndWaitAsync(this) is not { } preset)
-        {
-            return;
-        }
-
-        CollectProjectLists();
-        _settings.SwitchTo(preset);
-        RefreshBindings();
-        LoadProjectLists();
-        RefreshPresetList();
-        ShowPresetHint($"Progetto «{preset.Name}» creato. Controlla le altre schede e premi Salva: Buddy si riavvia su di lui.");
-    }
-
-    private void ShowPresetHint(string text)
-    {
-        PresetHint.Text = text;
-        PresetHint.IsVisible = true;
-    }
-
-    private async void OnPresetRenameClick(object? sender, RoutedEventArgs e)
-    {
-        if (PresetList.SelectedItem is not ProjectPreset preset
-            || await Dialogs.AskAsync(this, "Rinomina preset", "Nuovo nome:", preset.Name) is not { } name)
-        {
-            return;
-        }
-
-        if (_settings.ActivePreset == preset.Name)
-        {
-            _settings.ActivePreset = name;
-        }
-
-        preset.Name = name;
-        RefreshPresetList();
-    }
-
-    private void OnPresetDeleteClick(object? sender, RoutedEventArgs e)
-    {
-        if (PresetList.SelectedItem is not ProjectPreset preset)
-        {
-            return;
-        }
-
-        _settings.Presets.Remove(preset);
-        if (_settings.ActivePreset == preset.Name)
-        {
-            _settings.ActivePreset = "";
-        }
-
-        RefreshPresetList();
-    }
-
-    private void BuildThemeRows()
-    {
-        var t = _settings.Appearance.Theme;
-        AddColorRow(ThemeColors, "Sfondo", () => t.Background, v => t.Background = v);
-        AddColorRow(ThemeColors, "Bordo", () => t.Border, v => t.Border = v);
-        AddColorRow(ThemeColors, "Testo", () => t.Text, v => t.Text = v);
-        AddColorRow(ThemeColors, "Testo secondario", () => t.MutedText, v => t.MutedText = v);
-        AddColorRow(ThemeColors, "Fumetto utente", () => t.UserBubble, v => t.UserBubble = v);
-        AddColorRow(ThemeColors, "Fumetto locale", () => t.LocalBubble, v => t.LocalBubble = v);
-        AddColorRow(ThemeColors, "Accento locale", () => t.LocalAccent, v => t.LocalAccent = v);
-        AddColorRow(ThemeColors, "Fumetto Claude", () => t.ClaudeBubble, v => t.ClaudeBubble = v);
-        AddColorRow(ThemeColors, "Accento Claude", () => t.ClaudeAccent, v => t.ClaudeAccent = v);
-        AddColorRow(ThemeColors, "Campo di testo", () => t.Input, v => t.Input = v);
-        AddColorRow(ThemeColors, "Fumetto mentore", () => t.MentorBubble, v => t.MentorBubble = v);
-        AddColorRow(ThemeColors, "Accento mentore", () => t.MentorAccent, v => t.MentorAccent = v);
-    }
-
-    private void BuildPetColorRows()
-    {
-        var p = _settings.Pet;
-        AddColorRow(PetColors, "Colore (locale)", () => p.LocalColor, v => p.LocalColor = v);
-        AddColorRow(PetColors, "Colore (Claude)", () => p.ClaudeColor, v => p.ClaudeColor = v);
-    }
-
-    /// <summary>A label, a #RRGGBB text box and a live swatch, added as a new row of <paramref name="grid"/>.</summary>
-    private void AddColorRow(Grid grid, string label, Func<string> get, Action<string> set)
-    {
-        var row = grid.RowDefinitions.Count;
-        grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-
-        var text = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 12, 4) };
-        var box = new TextBox
-        {
-            Text = get(),
-            Width = 110,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            FontFamily = (FontFamily)this.FindResource("MonoFont")!,
-        };
-        var swatch = new Border
-        {
-            Width = 40,
-            Height = 22,
-            CornerRadius = new CornerRadius(4),
-            BorderBrush = Brushes.Gray,
-            BorderThickness = new Thickness(1),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-
-        void Update()
-        {
-            set(box.Text?.Trim() ?? "");
-            swatch.Background = new SolidColorBrush(PetSprites.ParseColor(box.Text, Colors.Transparent));
-        }
-
-        box.TextChanged += (_, _) => Update();
-        Update();
-
-        Grid.SetRow(text, row);
-        Grid.SetRow(box, row);
-        Grid.SetColumn(box, 1);
-        Grid.SetRow(swatch, row);
-        Grid.SetColumn(swatch, 2);
-        grid.Children.Add(text);
-        grid.Children.Add(box);
-        grid.Children.Add(swatch);
-    }
-
     /// <summary>
-    /// "Esporta backup…": the data folder and the journal in a zip, where the user chooses (Downloads by default).
-    /// Uses the journal set here (also before saving); the tokens and the Whisper models stay out.
+    /// "Esporta backup…": the data folder and the journal in a zip, where the user chooses (Downloads by default), or
+    /// locked with a password (.buddybackup) when one is given. Uses the journal set here (also before saving); the
+    /// tokens and the Whisper models stay out.
     /// </summary>
     private async void OnBackupClick(object? sender, RoutedEventArgs e)
     {
+        var secret = await Dialogs.FormAsync(this, "Backup di Buddy",
+            new Dialogs.Field("Password (vuota: zip normale). Il backup contiene diario e note sui colleghi: con una password nessuno li legge, ma se la perdi non si recupera.", Prepare: Hide),
+            new Dialogs.Field("Ripeti la password", Prepare: Hide));
+        if (secret is null)
+        {
+            return;
+        }
+
+        if (secret[0] != secret[1])
+        {
+            BackupResult.Text = "Le due password non coincidono.";
+            return;
+        }
+
+        var password = secret[0];
+        var locked = password.Length > 0;
         var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+        var name = Buddy.Core.Backup.FileName(DateTime.Now);
         var file = await StorageProvider.SaveFilePickerAsync(new Avalonia.Platform.Storage.FilePickerSaveOptions
         {
             Title = "Salva il backup di Buddy",
-            SuggestedFileName = Buddy.Core.Backup.FileName(DateTime.Now),
-            DefaultExtension = "zip",
+            SuggestedFileName = locked ? Path.ChangeExtension(name, BackupCrypto.Extension) : name,
+            DefaultExtension = locked ? BackupCrypto.Extension.TrimStart('.') : "zip",
             SuggestedStartLocation = Directory.Exists(downloads) ? await StorageProvider.TryGetFolderFromPathAsync(new Uri(downloads)) : null,
-            FileTypeChoices = [new Avalonia.Platform.Storage.FilePickerFileType("Archivio zip") { Patterns = ["*.zip"] }],
+            FileTypeChoices = [locked
+                ? new Avalonia.Platform.Storage.FilePickerFileType("Backup protetto") { Patterns = ["*" + BackupCrypto.Extension] }
+                : new Avalonia.Platform.Storage.FilePickerFileType("Archivio zip") { Patterns = ["*.zip"] }],
         });
         if (file is null || Avalonia.Platform.Storage.StorageProviderExtensions.TryGetLocalPath(file) is not { } path)
         {
@@ -323,12 +173,30 @@ public partial class SettingsWindow : Window
         }
 
         BackupButton.IsEnabled = false;
-        BackupResult.Text = "Preparo il backup…";
+        BackupResult.Text = locked ? "Preparo e cifro il backup…" : "Preparo il backup…";
         try
         {
             var journal = _settings.Mentor.JournalPath;
-            var result = await Task.Run(() => Buddy.Core.Backup.Create(SettingsStore.Folder, journal, path));
-            BackupResult.Text = $"✓ {result.Files} file, {result.Bytes / 1024.0 / 1024.0:0.#} MB";
+            var result = await Task.Run(() =>
+            {
+                if (!locked)
+                {
+                    return Buddy.Core.Backup.Create(SettingsStore.Folder, journal, path);
+                }
+
+                var zip = Path.Combine(Path.GetTempPath(), $"buddy-backup-{Guid.NewGuid():N}.zip");
+                try
+                {
+                    var made = Buddy.Core.Backup.Create(SettingsStore.Folder, journal, zip);
+                    BackupCrypto.Encrypt(zip, path, password);
+                    return made;
+                }
+                finally
+                {
+                    File.Delete(zip);
+                }
+            });
+            BackupResult.Text = $"✓ {result.Files} file, {result.Bytes / 1024.0 / 1024.0:0.#} MB{(locked ? ", con password" : "")}";
             ToolTip.SetTip(BackupResult, path);
             Shell.Open(Path.GetDirectoryName(path)!);
         }
@@ -339,6 +207,58 @@ public partial class SettingsWindow : Window
         finally
         {
             BackupButton.IsEnabled = true;
+        }
+    }
+
+    private static void Hide(TextBox box) => box.PasswordChar = '•';
+
+    /// <summary>
+    /// "Ripristina…": a backup made here (zip or with password) replaces the data and the journal at the next start;
+    /// the buddy restarts at once, and keeps a zip of the data it had before.
+    /// </summary>
+    private async void OnRestoreClick(object? sender, RoutedEventArgs e)
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
+        {
+            Title = "Scegli il backup di Buddy",
+            FileTypeFilter = [new Avalonia.Platform.Storage.FilePickerFileType("Backup di Buddy") { Patterns = ["*.zip", "*" + BackupCrypto.Extension] }],
+        });
+        if (files.Count == 0 || Avalonia.Platform.Storage.StorageProviderExtensions.TryGetLocalPath(files[0]) is not { } path)
+        {
+            return;
+        }
+
+        string? password = null;
+        if (BackupCrypto.IsEncrypted(path))
+        {
+            password = (await Dialogs.FormAsync(this, "Backup protetto", new Dialogs.Field("Password del backup", Required: true, Prepare: Hide)))?[0];
+            if (password is null)
+            {
+                return;
+            }
+        }
+
+        if (!await Dialogs.ConfirmAsync(this, "Il backup sostituisce impostazioni, conversazioni, memoria e diario con quelli salvati. "
+                                              + "I dati di adesso restano in uno zip nella cartella dati. Buddy si riavvia: le modifiche non salvate in questa finestra si perdono.",
+                "Ripristina e riavvia"))
+        {
+            return;
+        }
+
+        try
+        {
+            var count = await Task.Run(() => Buddy.Core.Backup.StageRestore(path, password, SettingsStore.Folder));
+            BackupResult.Text = $"✓ {count} file pronti: riavvio…";
+            _saved = true; // the app restarts, and the restore is applied before anything reads the data
+            Close();
+        }
+        catch (System.Security.Cryptography.CryptographicException)
+        {
+            BackupResult.Text = "Password sbagliata, o file rovinato.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            BackupResult.Text = $"Non riesco a leggere il backup: {ex.Message}";
         }
     }
 
@@ -357,146 +277,6 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void ApplyTheme(ThemeColors theme)
-    {
-        _settings.Appearance.Theme = theme.Clone();
-        ThemeColors.Children.Clear();
-        ThemeColors.RowDefinitions.Clear();
-        BuildThemeRows();
-        BuildThemePresets();
-    }
-
-    /// <summary>The built-in themes and the saved ones, as buttons with a preview of their colours; the current one is marked.</summary>
-    private void BuildThemePresets()
-    {
-        ThemePresets.Children.Clear();
-        var current = _settings.Appearance.Theme;
-        var themes = Buddy.Core.ThemeColors.BuiltIn.Select(t => (t.Name, Colors: t.Create(), Custom: false))
-            .Concat(_settings.Appearance.CustomThemes.Select(t => (t.Name, t.Colors, Custom: true)));
-        string? selectedCustom = null;
-        foreach (var (name, colors, custom) in themes)
-        {
-            var selected = colors.SameAs(current);
-            if (selected && custom)
-            {
-                selectedCustom = name;
-            }
-
-            ThemePresets.Children.Add(ThemeButton(name, colors, custom, selected));
-        }
-
-        DeleteThemeButton.IsVisible = selectedCustom is not null;
-        DeleteThemeButton.Tag = selectedCustom;
-    }
-
-    private Button ThemeButton(string name, ThemeColors colors, bool custom, bool selected)
-    {
-        Border Swatch(string color) => new()
-        {
-            Width = 14,
-            Height = 14,
-            CornerRadius = new CornerRadius(7),
-            Background = new SolidColorBrush(PetSprites.ParseColor(color, Colors.Gray)),
-            BorderBrush = new SolidColorBrush(PetSprites.ParseColor(colors.Border, Colors.Gray)),
-            BorderThickness = new Thickness(1),
-        };
-
-        var swatches = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, Margin = new Thickness(0, 4, 0, 0) };
-        foreach (var color in new[] { colors.UserBubble, colors.LocalAccent, colors.ClaudeAccent, colors.MentorAccent })
-        {
-            swatches.Children.Add(Swatch(color));
-        }
-
-        var label = new TextBlock
-        {
-            Text = (custom ? "★ " : "") + name,
-            FontWeight = FontWeight.SemiBold,
-            Foreground = new SolidColorBrush(PetSprites.ParseColor(colors.Text, Colors.Black)),
-        };
-        var content = new StackPanel();
-        content.Children.Add(label);
-        content.Children.Add(swatches);
-        var button = new Button
-        {
-            Content = content,
-            Margin = new Thickness(0, 0, 8, 8),
-            Padding = new Thickness(12, 8),
-            MinWidth = 110,
-            Background = new SolidColorBrush(PetSprites.ParseColor(colors.Background, Colors.White)),
-            BorderBrush = selected ? new SolidColorBrush(PetSprites.ParseColor(colors.ClaudeAccent, Colors.Gray)) : Brushes.Gray,
-            BorderThickness = new Thickness(selected ? 3 : 1),
-            CornerRadius = new CornerRadius(10),
-        };
-        // Hovered or pressed it keeps its own colours (Fluent would turn it grey, and the name unreadable).
-        var back = (IBrush)button.Background;
-        var ink = label.Foreground!;
-        foreach (var key in new[] { "ButtonBackgroundPointerOver", "ButtonBackgroundPressed" })
-        {
-            button.Resources[key] = back;
-        }
-
-        foreach (var key in new[] { "ButtonForegroundPointerOver", "ButtonForegroundPressed" })
-        {
-            button.Resources[key] = ink;
-        }
-
-        button.Resources["ButtonBorderBrushPointerOver"] = new SolidColorBrush(PetSprites.ParseColor(colors.ClaudeAccent, Colors.Gray));
-        ToolTip.SetTip(button, custom ? $"Tema personale «{name}»" : $"Tema {name}");
-        button.Click += (_, _) => ApplyTheme(colors);
-        return button;
-    }
-
-    /// <summary>Logo: the vector speech bubble or the pixel-art face (applied when Buddy restarts, like the rest).</summary>
-    private void OnCharacterChanged(object? sender, RoutedEventArgs e)
-    {
-        if (CharacterBruce is null || CharacterBruceClassic is null || CharacterSlime is null)
-        {
-            return; // still loading
-        }
-
-        _settings.Pet.Character = CharacterSlime.IsChecked == true ? "slime" : CharacterBruceClassic.IsChecked == true ? "bruce32" : "bruce";
-    }
-
-    private void OnLogoChanged(object? sender, RoutedEventArgs e)
-    {
-        if (LogoPixel is null || LogoModern is null || LogoGreyhound is null)
-        {
-            return; // still loading
-        }
-
-        _settings.Appearance.Logo = LogoPixel.IsChecked == true ? Logo.Pixel : LogoGreyhound.IsChecked == true ? Logo.Greyhound : Logo.Modern;
-    }
-
-    private async void OnSaveThemeClick(object? sender, RoutedEventArgs e)
-    {
-        var current = _settings.Appearance.CustomThemes.FirstOrDefault(t => t.Colors.SameAs(_settings.Appearance.Theme))?.Name ?? "";
-        if (await Dialogs.AskAsync(this, "Salva tema", "Nome del tema (uno esistente viene sovrascritto):", current) is not { } name)
-        {
-            return;
-        }
-
-        name = name.Trim();
-        if (Buddy.Core.ThemeColors.BuiltIn.Any(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase)))
-        {
-            await Dialogs.ShowMessageAsync(this, $"«{name}» è un tema già incluso: scegli un altro nome.");
-            return;
-        }
-
-        var themes = _settings.Appearance.CustomThemes;
-        themes.RemoveAll(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
-        themes.Add(new NamedTheme { Name = name, Colors = _settings.Appearance.Theme.Clone() });
-        BuildThemePresets();
-    }
-
-    private void OnDeleteThemeClick(object? sender, RoutedEventArgs e)
-    {
-        if (DeleteThemeButton.Tag is string name)
-        {
-            _settings.Appearance.CustomThemes.RemoveAll(t => t.Name == name);
-            BuildThemePresets();
-        }
-    }
-
     private async void OnRefreshModelsClick(object? sender, RoutedEventArgs e) => await RefreshModelsAsync();
 
     private async Task RefreshModelsAsync()
@@ -506,178 +286,6 @@ public partial class SettingsWindow : Window
         OllamaModels.ItemsSource = models;
         OllamaModels.Text = current;
         ToolTip.SetTip(OllamaModels, models.Count == 0 ? "Ollama non raggiungibile a questo indirizzo" : null);
-    }
-
-    /// <summary>The project's flow template next to the button: up to date, or what an update would bring.</summary>
-    private TemplateUpdate? ShowTemplateStatus()
-    {
-        var project = _settings.ProjectPath?.Trim() ?? "";
-        if (project.Length == 0 || !Directory.Exists(project) || !FlowTemplate.HasFlow(project))
-        {
-            TemplateStatus.Text = "Nessuna nota del flusso nella cartella del progetto.";
-            TemplateUpdateButton.IsEnabled = false;
-            return null;
-        }
-
-        try
-        {
-            var update = FlowTemplate.CheckUpdate(project, _settings.FlowTemplatePath);
-            var version = update.ProjectVersion is { } v ? $"versione {v}" : "versione sconosciuta";
-            TemplateStatus.Text = !update.HasUpdates
-                ? $"✓ Aggiornato ({version})."
-                : $"Aggiornamenti disponibili: {version}{(update.VersionBehind ? $" → {update.TemplateVersion}" : "")}"
-                  + (update.Files.Count > 0 ? $", {update.Files.Count} file da aggiornare." : ".");
-            TemplateUpdateButton.IsEnabled = true;
-            TemplateUpdateButton.FontWeight = update.HasUpdates ? FontWeight.SemiBold : FontWeight.Normal;
-            return update;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            TemplateStatus.Text = $"Non riesco a leggere il template: {ex.Message}";
-            TemplateUpdateButton.IsEnabled = false;
-            return null;
-        }
-    }
-
-    /// <summary>
-    /// Brings the project to the template built into Buddy (or the personal one): new notes and skills, shared notes,
-    /// installed skills; on request the ones edited by hand (with a backup) and, through Claude, the structure of the
-    /// project's own notes. Works on the files right away: nothing waits for "Salva e riavvia".
-    /// </summary>
-    private async void OnUpdateTemplateClick(object? sender, RoutedEventArgs e)
-    {
-        if (ShowTemplateStatus() is not { } update)
-        {
-            return;
-        }
-
-        if (!update.HasUpdates)
-        {
-            await Dialogs.ShowMessageAsync(this, "Il progetto usa già l'ultima versione del template del flusso.");
-            return;
-        }
-
-        static string Names(IEnumerable<TemplateFile> files) => string.Join(", ", files
-            .Select(f => f.Skill is { } skill ? $"/{skill}" : Path.GetFileNameWithoutExtension(f.Path)).Distinct().Take(8))
-            + (files.Select(f => f.Skill ?? f.Path).Distinct().Count() > 8 ? "…" : "");
-
-        var added = update.Files.Where(f => f.Change == TemplateChange.Added).ToList();
-        var updated = update.Files.Where(f => f.Change == TemplateChange.Updated).ToList();
-        var edited = update.Files.Where(f => f.NeedsConsent).ToList();
-        var lines = new List<string>
-        {
-            update.VersionBehind
-                ? $"Template del flusso: versione {update.ProjectVersion} → {update.TemplateVersion}."
-                : "Il template del flusso ha delle modifiche che il progetto non ha ancora.",
-        };
-        if (added.Count > 0)
-        {
-            lines.Add($"• Da aggiungere ({added.Count}): {Names(added)}");
-        }
-
-        if (updated.Count > 0)
-        {
-            lines.Add($"• Da aggiornare ({updated.Count}): {Names(updated)}");
-        }
-
-        if (edited.Count > 0)
-        {
-            lines.Add($"• Diverse dal template, forse modificate a mano ({edited.Count}): {Names(edited)}");
-        }
-
-        lines.Add("Task, appunti, decisioni e il resto del contenuto del progetto non vengono toccati.");
-
-        var options = new List<(string Label, bool Checked)>();
-        if (edited.Count > 0)
-        {
-            options.Add(($"Sostituisci anche le {edited.Count} diverse dal template (una copia resta in {FlowTemplate.BackupFolder} nella cartella del template)",
-                edited.All(f => f.Change == TemplateChange.Differs)));
-        }
-
-        if (update.CanAskClaude)
-        {
-            options.Add(("Fai aggiornare a Claude la struttura delle note del progetto secondo il changelog (circa un minuto)", true));
-        }
-
-        if (await Dialogs.ConfirmWithOptionsAsync(this, string.Join("\n", lines), options, "Aggiorna", "Aggiorna template") is not { } choices)
-        {
-            return;
-        }
-
-        var replaceEdited = edited.Count > 0 && choices[0];
-        var askClaude = update.CanAskClaude && choices[^1];
-        TemplateUpdateButton.IsEnabled = false;
-        try
-        {
-            var result = FlowTemplate.ApplyUpdate(update, replaceEdited, DateTime.Now);
-            var report = new List<string> { $"✓ {result.Written.Count} file aggiornati." };
-            if (result.Skipped.Count > 0)
-            {
-                report.Add($"Lasciati come sono: {Names(result.Skipped)}.");
-            }
-
-            if (result.Backup is { } backup)
-            {
-                report.Add($"Le versioni precedenti sono in {backup}.");
-            }
-
-            if (askClaude)
-            {
-                TemplateStatus.Text = "Claude sta aggiornando le note del progetto…";
-                var claude = await UpdateProjectNotesAsync(update);
-                report.Add(claude.Success
-                    ? $"Note del progetto portate alla versione {update.TemplateVersion}: {claude.Text}"
-                    : $"Claude non ha aggiornato le note del progetto ({claude.Text}): la versione resta {update.ProjectVersion}, riprova più tardi.");
-            }
-            else if (update.VersionBehind && !update.CanAskClaude)
-            {
-                FlowTemplate.SetProjectVersion(update.ProjectFolder, update.TemplateVersion!);
-            }
-
-            ShowTemplateStatus();
-            await Dialogs.ShowMessageAsync(this, string.Join("\n", report), "Aggiorna template");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            ShowTemplateStatus();
-            await Dialogs.ShowMessageAsync(this, $"Non riesco ad aggiornare il template: {ex.Message}");
-        }
-    }
-
-    /// <summary>
-    /// Claude applies the changelog to the project's notes, with the template's version of them in a temporary folder
-    /// to copy the structure from; the Scheda gets the new version only when it succeeds.
-    /// </summary>
-    private async Task<Buddy.Core.Claude.OneShotResult> UpdateProjectNotesAsync(TemplateUpdate update)
-    {
-        var notes = Directory.CreateTempSubdirectory("buddy-template-").FullName;
-        try
-        {
-            foreach (var (path, content) in update.ProjectTemplates)
-            {
-                await File.WriteAllTextAsync(Path.Combine(notes, path), content);
-            }
-
-            var result = await new Buddy.Core.Claude.ClaudeOneShot(Microsoft.Extensions.Options.Options.Create(_settings))
-                .RunAsync(FlowTemplate.UpdatePrompt(update, notes), update.ProjectFolder, "sonnet", [notes]);
-            if (result.Success)
-            {
-                FlowTemplate.SetProjectVersion(update.ProjectFolder, update.TemplateVersion!);
-            }
-
-            return result;
-        }
-        finally
-        {
-            try
-            {
-                Directory.Delete(notes, recursive: true);
-            }
-            catch (IOException)
-            {
-                // Only a temporary copy of the template.
-            }
-        }
     }
 
     private async void OnBrowseProjectClick(object? sender, RoutedEventArgs e) =>
@@ -756,61 +364,6 @@ public partial class SettingsWindow : Window
     {
         DataContext = null;
         DataContext = _settings;
-    }
-
-    /// <summary>The token typed in the box, or the saved one when the box was left empty.</summary>
-    private string? JiraTokenTyped => JiraTokenBox.Text?.Trim() is { Length: > 0 } typed ? typed : Buddy.Core.Tracker.JiraToken.Read(SettingsStore.Folder);
-
-    private async void OnJiraTestClick(object? sender, RoutedEventArgs e)
-    {
-        if (!_settings.Jira.IsConfigured || JiraTokenTyped is not { } token)
-        {
-            JiraTestResult.Text = "Scrivi l'indirizzo di Jira e il token.";
-            return;
-        }
-
-        JiraTestResult.Text = "Provo…";
-        try
-        {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-            var issues = await new Buddy.Core.Tracker.JiraClient(http).AssignedAsync(_settings.Jira, token, _settings.JiraProject);
-            JiraTestResult.Text = issues.Count == 0
-                ? "✓ Collegato: nessuna card aperta assegnata a te."
-                : $"✓ Collegato: {issues.Count} card aperte assegnate a te (es. {issues[0].Key} · {issues[0].Summary}).";
-        }
-        catch (Exception ex) when (ex is Buddy.Core.Tracker.JiraException or HttpRequestException or TaskCanceledException or UriFormatException or InvalidOperationException)
-        {
-            JiraTestResult.Text = $"✗ {ex.Message}";
-        }
-    }
-
-    /// <summary>Work items and PRs read with the token typed (or saved), on the project from the settings or the git remote.</summary>
-    private async void OnAzureTestClick(object? sender, RoutedEventArgs e)
-    {
-        var token = AzureTokenBox.Text?.Trim() is { Length: > 0 } typed ? typed : Buddy.Core.Tracker.AzureToken.Read(SettingsStore.Folder);
-        var repo = new Buddy.Core.Repo.GitRepo(Microsoft.Extensions.Options.Options.Create(_settings), TimeProvider.System);
-        var remote = repo.IsAvailable ? await repo.GetRemoteUrlAsync() : null;
-        var project = Buddy.Core.Tracker.AzureProject.FromSettings(_settings.AzureDevOps, _settings.AzureProject)
-                      ?? Buddy.Core.Tracker.AzureProject.FromRemote(remote);
-        if (token is null || project is null)
-        {
-            AzureTestResult.Text = token is null ? "Scrivi il token (PAT)." : "Il repository non è su Azure Repos: scrivi organizzazione e progetto.";
-            return;
-        }
-
-        AzureTestResult.Text = "Provo…";
-        try
-        {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-            var items = await new Buddy.Core.Tracker.AzureDevOpsClient(http, token).AssignedAsync(project);
-            AzureTestResult.Text = $"✓ Collegato a {project.Project}: {items.Count} work item aperti assegnati a te"
-                                   + (items.Count > 0 ? $" (es. {items[0].Key} · {items[0].Summary})." : ".");
-        }
-        catch (Exception ex) when (ex is Buddy.Core.Tracker.TrackerException or HttpRequestException or TaskCanceledException or UriFormatException
-                                       or InvalidOperationException or System.Text.Json.JsonException or KeyNotFoundException)
-        {
-            AzureTestResult.Text = $"✗ {ex.Message}";
-        }
     }
 
     private async void OnSaveClick(object? sender, RoutedEventArgs e)

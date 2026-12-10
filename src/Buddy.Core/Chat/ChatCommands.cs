@@ -16,8 +16,12 @@ public enum CommandGroup
 /// <summary>One "/" command of the buddy, as the suggestions, Ctrl+K, /aiuto and /mentore show it.</summary>
 /// <param name="Arguments">What may follow the name (e.g. "[ID]"), for the help; null when nothing does.</param>
 /// <param name="Hidden">Runs, but is not suggested nor listed (e.g. /riapri, used by buttons).</param>
+/// <param name="Quiet">
+/// Run from its button without a line in the chat, and only that button's group goes away (the 👍/👎 under a mentor's
+/// message leave its reply buttons in place).
+/// </param>
 public sealed record ChatCommand(string Name, string Description, string? Arguments = null,
-    CommandGroup Group = CommandGroup.Chat, bool Hidden = false)
+    CommandGroup Group = CommandGroup.Chat, bool Hidden = false, bool Quiet = false)
 {
     /// <summary>The name with its arguments, e.g. "/stato [ID]".</summary>
     public string Usage => Arguments is null ? Name : $"{Name} {Arguments}";
@@ -38,7 +42,10 @@ public sealed class CommandRegistry
     private readonly List<RegisteredCommand> _commands = [];
 
     /// <summary>The commands to show, in the order they were registered (not those switched off).</summary>
-    public IReadOnlyList<ChatCommand> All => Everything.Where(c => IsDisabled?.Invoke(c.Name) != true).ToList();
+    public IReadOnlyList<ChatCommand> All => Everything.Where(c => IsDisabled?.Invoke(c.Name) != true && IsAdvanced?.Invoke(c.Name) != true).ToList();
+
+    /// <summary>Advanced commands left out of the suggestions in simple mode (they still run when typed).</summary>
+    public Func<string, bool>? IsAdvanced { get; set; }
 
     /// <summary>Every visible command, switched off or not: for the settings' command table.</summary>
     public IReadOnlyList<ChatCommand> Everything => _commands.Where(c => !c.Command.Hidden).Select(c => c.Command).ToList();

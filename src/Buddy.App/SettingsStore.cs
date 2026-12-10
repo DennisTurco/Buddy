@@ -14,7 +14,8 @@ public static class SettingsStore
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
-    public static string Folder { get; } =
+    /// <summary>The data folder; tests point it to a temporary one so they never touch the user's flags.</summary>
+    public static string Folder { get; internal set; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Buddy");
 
     public static string UserSettingsPath { get; } = Path.Combine(Folder, "appsettings.json");
@@ -145,6 +146,16 @@ public static class SettingsStore
     public static bool NavGroupClosed(string group) => GetFlag("nav-closed-" + group);
 
     public static void SetNavGroupClosed(string group, bool closed) => SetFlag("nav-closed-" + group, closed);
+
+    /// <summary>A release already announced in the chat (not said again by the next day's check).</summary>
+    public static bool ReleaseAnnounced(string version) => GetFlag("release-told-" + SafeName(version));
+
+    public static void SetReleaseAnnounced(string version) => SetFlag("release-told-" + SafeName(version), true);
+
+    /// <summary>A page of the project window hidden from the side bar (🧭 Funzioni → Nascondi); still reachable with Ctrl+K.</summary>
+    public static bool PageHidden(string page) => GetFlag("page-hidden-" + SafeName(page));
+
+    public static void SetPageHidden(string page, bool hidden) => SetFlag("page-hidden-" + SafeName(page), hidden);
 
     /// <summary>Whether a folder in the notes list is folded (a marker file per folder name).</summary>
     public static bool NotesFolderClosed(string folder) => GetFlag("notes-closed-" + SafeName(folder));

@@ -73,6 +73,113 @@ public static class Backup
         return new BackupResult(files, bytes, sources);
     }
 
+    /// <summary>Where a restore waits for the next start, inside the data folder.</summary>
+    public const string PendingFolder = "restore-pending";
+
+    /// <summary>
+    /// Unpacks a backup (zip, or locked with <paramref name="password"/>) into &lt;data&gt;/restore-pending, to be put in
+    /// place by <see cref="ApplyPendingRestore"/> at the next start, when nothing holds the files. Returns the files
+    /// found; <see cref="InvalidDataException"/> when it is not a backup of Buddy.
+    /// </summary>
+    public static int StageRestore(string backupPath, string? password, string dataFolder)
+    {
+        using var stream = BackupCrypto.IsEncrypted(backupPath)
+            ? new MemoryStream(BackupCrypto.Decrypt(backupPath, password ?? ""))
+            : (Stream)File.OpenRead(backupPath);
+        using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
+        var entries = zip.Entries.Where(e => e.Name.Length > 0 && (e.FullName.StartsWith("dati/", StringComparison.Ordinal)
+                                                                    || e.FullName.StartsWith("diario/", StringComparison.Ordinal))).ToList();
+        if (entries.Count == 0)
+        {
+            throw new InvalidDataException("Il file non contiene un backup di Buddy (mancano dati/ e diario/).");
+        }
+
+        var pending = Path.Combine(dataFolder, PendingFolder);
+        if (Directory.Exists(pending))
+        {
+            Directory.Delete(pending, recursive: true);
+        }
+
+        var root = Path.GetFullPath(pending) + Path.DirectorySeparatorChar;
+        foreach (var entry in entries)
+        {
+            var target = Path.GetFullPath(Path.Combine(pending, entry.FullName));
+            if (!target.StartsWith(root, StringComparison.Ordinal))
+            {
+                continue; // "../" in a name: never written outside the folder
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            entry.ExtractToFile(target, overwrite: true);
+        }
+
+        return entries.Count;
+    }
+
+    /// <summary>
+    /// At start, before anything reads the data: a staged restore replaces the data folder's files (a zip of the
+    /// current ones is kept first in «prima-del-ripristino-….zip») and the journal goes to the journal folder of the
+    /// restored settings. Returns a line for the user, or null when there was nothing to restore.
+    /// </summary>
+    public static string? ApplyPendingRestore(string dataFolder, DateTime now)
+    {
+        var pending = Path.Combine(dataFolder, PendingFolder);
+        if (!Directory.Exists(pending))
+        {
+            return null;
+        }
+
+        var safety = Path.Combine(dataFolder, $"prima-del-ripristino-{now:yyyy-MM-dd-HHmm}.zip");
+        Create(dataFolder, null, safety);
+
+        var data = Path.Combine(pending, "dati");
+        var files = 0;
+        if (Directory.Exists(data))
+        {
+            files += CopyOver(data, dataFolder);
+        }
+
+        var journal = Path.Combine(pending, "diario");
+        if (Directory.Exists(journal) && JournalOf(Path.Combine(dataFolder, "appsettings.json")) is { Length: > 0 } journalFolder)
+        {
+            files += CopyOver(journal, journalFolder);
+        }
+
+        Directory.Delete(pending, recursive: true);
+        return $"Ripristinati {files} file dal backup. I dati di prima sono in {Path.GetFileName(safety)}, nella cartella dati.";
+    }
+
+    private static int CopyOver(string from, string to)
+    {
+        var count = 0;
+        foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(to, Path.GetRelativePath(from, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target, overwrite: true);
+            count++;
+        }
+
+        return count;
+    }
+
+    /// <summary>Mentor.JournalPath in a settings file, if any.</summary>
+    private static string? JournalOf(string settingsFile)
+    {
+        try
+        {
+            using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(settingsFile));
+            return json.RootElement.TryGetProperty("Buddy", out var buddy) && buddy.TryGetProperty("Mentor", out var mentor)
+                   && mentor.TryGetProperty("JournalPath", out var path) ? path.GetString()
+                : json.RootElement.TryGetProperty("Mentor", out var flat) && flat.TryGetProperty("JournalPath", out var flatPath) ? flatPath.GetString()
+                : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
     private static void Add(ZipArchive zip, string file, string name, ref int files, ref long bytes)
     {
         try

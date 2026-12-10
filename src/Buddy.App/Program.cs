@@ -25,6 +25,19 @@ internal static class Program
         }
 
         App.Instance = instance;
+        if (!tool)
+        {
+            try
+            {
+                // A restore chosen in Impostazioni: put in place now, before anything reads (or holds) the data.
+                App.StartupNotice = Buddy.Core.Backup.ApplyPendingRestore(SettingsStore.Folder, DateTime.Now);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                App.StartupNotice = $"Ripristino del backup non riuscito: {ex.Message}";
+            }
+        }
+
         try
         {
             return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);

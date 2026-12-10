@@ -1,6 +1,8 @@
 name: Release
 
-# A tag like v1.4.0 builds Buddy for Windows and Linux and attaches the zips to a GitHub release.
+# A tag like v1.4.0 builds Buddy for Windows and Linux and attaches to a GitHub release: the zips, a Windows installer
+# (Inno Setup, per-user) and a Linux AppImage. With the WINDOWS_CERT_PFX (base64) and WINDOWS_CERT_PASSWORD secrets the
+# Windows files are also signed; without them they are not (SmartScreen then warns at the first start).
 on:
   push:
     tags: ['v*']
@@ -18,6 +20,9 @@ jobs:
           - os: ubuntu-latest
             rid: linux-x64
     runs-on: ${{ matrix.os }}
+    env:
+      TAG: ${{ github.ref_name }}
+      HAS_CERT: ${{ secrets.WINDOWS_CERT_PFX != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -29,22 +34,65 @@ jobs:
         with:
           node-version: 22
 
+      - name: Version
+        shell: bash
+        run: echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+
       - name: Test
         run: dotnet test Buddy.sln -c Release
 
-      # Self-contained: runs without installing .NET. BuddyRelease leaves out the link to the sources.
+      # Self-contained: runs without installing .NET. BuddyRelease leaves out the link to the sources; the version is
+      # the tag's, so the buddy can tell when a newer release is out.
       - name: Publish
-        run: dotnet publish src/Buddy.App/Buddy.App.csproj -c Release -r ${{ matrix.rid }} --self-contained -p:BuddyRelease=true -o out/Buddy
+        run: dotnet publish src/Buddy.App/Buddy.App.csproj -c Release -r ${{ matrix.rid }} --self-contained -p:BuddyRelease=true -p:Version=${{ env.VERSION }} -o out/Buddy
+
+      - name: Sign (Windows)
+        if: runner.os == 'Windows' && env.HAS_CERT == 'true'
+        env:
+          CERT: ${{ secrets.WINDOWS_CERT_PFX }}
+          CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        shell: pwsh
+        run: |
+          [IO.File]::WriteAllBytes("$env:RUNNER_TEMP\cert.pfx", [Convert]::FromBase64String($env:CERT))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -Last 1
+          & $signtool sign /f "$env:RUNNER_TEMP\cert.pfx" /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 out\Buddy\Buddy.App.exe
+          "SIGNTOOL=$($signtool.FullName)" >> $env:GITHUB_ENV
 
       - name: Zip (Windows)
         if: runner.os == 'Windows'
-        run: Compress-Archive -Path out/Buddy -DestinationPath Buddy-${{ github.ref_name }}-${{ matrix.rid }}.zip
+        run: Compress-Archive -Path out/Buddy -DestinationPath Buddy-${{ env.TAG }}-${{ matrix.rid }}.zip
+
+      - name: Installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\iscc.exe" /DAppVersion=$env:VERSION /DSource=..\..\out\Buddy packaging\windows\buddy.iss
+          Move-Item out\Buddy-$env:VERSION-setup.exe Buddy-$env:TAG-win-x64-setup.exe
+
+      - name: Sign installer (Windows)
+        if: runner.os == 'Windows' && env.HAS_CERT == 'true'
+        env:
+          CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        shell: pwsh
+        run: '& $env:SIGNTOOL sign /f "$env:RUNNER_TEMP\cert.pfx" /p $env:CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "Buddy-$env:TAG-win-x64-setup.exe"'
 
       - name: Zip (Linux)
         if: runner.os == 'Linux'
-        run: cd out && zip -qr ../Buddy-${{ github.ref_name }}-${{ matrix.rid }}.zip Buddy
+        run: cd out && zip -qr ../Buddy-${{ env.TAG }}-${{ matrix.rid }}.zip Buddy
+
+      - name: AppImage (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq libfuse2 imagemagick
+          sudo wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -O /usr/local/bin/appimagetool
+          sudo chmod +x /usr/local/bin/appimagetool
+          sh packaging/linux/appimage.sh "$VERSION"
+          mv "out/Buddy-$VERSION-x86_64.AppImage" "Buddy-$TAG-x86_64.AppImage"
 
       - uses: softprops/action-gh-release@v2
         with:
-          files: Buddy-${{ github.ref_name }}-${{ matrix.rid }}.zip
+          files: |
+            Buddy-${{ env.TAG }}-${{ matrix.rid }}.zip
+            Buddy-${{ env.TAG }}-*-setup.exe
+            Buddy-${{ env.TAG }}-*.AppImage
           generate_release_notes: true

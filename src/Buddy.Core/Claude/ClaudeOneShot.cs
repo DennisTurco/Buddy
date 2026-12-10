@@ -12,7 +12,7 @@ namespace Buddy.Core.Claude;
 /// Edits are allowed only inside <paramref name="workingDirectory"/> (the CLI denies anything outside it when
 /// no one can answer a permission prompt).
 /// </summary>
-public sealed class ClaudeOneShot(IOptions<BuddySettings> options, ILogger<ClaudeOneShot>? logger = null)
+public sealed class ClaudeOneShot(IOptions<BuddySettings> options, ILogger<ClaudeOneShot>? logger = null, ClaudeUsage? usage = null)
 {
     private readonly ILogger _log = logger ?? NullLogger<ClaudeOneShot>.Instance;
 
@@ -22,7 +22,8 @@ public sealed class ClaudeOneShot(IOptions<BuddySettings> options, ILogger<Claud
         string? model,
         IEnumerable<string>? readOnlyDirectories = null,
         CancellationToken cancellationToken = default,
-        TimeSpan? timeout = null)
+        TimeSpan? timeout = null,
+        string feature = "mentore")
     {
         var settings = options.Value;
         if (!Directory.Exists(workingDirectory))
@@ -50,7 +51,7 @@ public sealed class ClaudeOneShot(IOptions<BuddySettings> options, ILogger<Claud
         // journal) the denial told it not to retry, so it gave up instead of falling back to Edit/Write.
         foreach (var arg in new[]
                  {
-                     "-p", "--output-format", "text", "--permission-prompts", "none",
+                     "-p", "--output-format", "json", "--permission-prompts", "none",
                      "--allowedTools", "Read", "--allowedTools", "Glob", "--allowedTools", "Grep",
                      "--allowedTools", $"Edit({AbsoluteRulePath(workingDirectory)}/**)",
                      "--disallowedTools", "Bash",
@@ -87,8 +88,13 @@ public sealed class ClaudeOneShot(IOptions<BuddySettings> options, ILogger<Claud
             var error = process.StandardError.ReadToEndAsync(limit.Token);
             await process.WaitForExitAsync(limit.Token);
 
-            var text = (await output).Trim();
-            if (process.ExitCode == 0 && !ClaudeAuth.IsAuthError(text))
+            var (text, cost, isError) = ParseOutput((await output).Trim());
+            if (cost is { } spent)
+            {
+                usage?.AddBackground(spent, feature);
+            }
+
+            if (process.ExitCode == 0 && !isError && !ClaudeAuth.IsAuthError(text))
             {
                 _log.LogInformation("claude -p ok in {Folder} ({Chars} caratteri)", workingDirectory, text.Length);
                 return new OneShotResult(true, text);
@@ -102,6 +108,36 @@ public sealed class ClaudeOneShot(IOptions<BuddySettings> options, ILogger<Claud
         {
             _log.LogError(ex, "claude -p non eseguito in {Folder}", workingDirectory);
             return new OneShotResult(false, ClaudeExecutable.Describe(ex, settings.Claude.Executable));
+        }
+    }
+
+    /// <summary>
+    /// The answer and its cost from the CLI's JSON result ({"result": …, "total_cost_usd": …}). Output that is not that
+    /// JSON (an older CLI, an error printed as text) is taken as the answer itself, with no cost.
+    /// </summary>
+    internal static (string Text, decimal? Cost, bool IsError) ParseOutput(string output)
+    {
+        if (!output.StartsWith('{'))
+        {
+            return (output, null, false);
+        }
+
+        try
+        {
+            using var json = System.Text.Json.JsonDocument.Parse(output);
+            var root = json.RootElement;
+            if (root.ValueKind != System.Text.Json.JsonValueKind.Object || !root.TryGetProperty("result", out var result))
+            {
+                return (output, null, false);
+            }
+
+            decimal? cost = root.TryGetProperty("total_cost_usd", out var total) && total.TryGetDecimal(out var value) ? value : null;
+            var isError = root.TryGetProperty("is_error", out var error) && error.ValueKind == System.Text.Json.JsonValueKind.True;
+            return ((result.ValueKind == System.Text.Json.JsonValueKind.String ? result.GetString() ?? "" : result.ToString()).Trim(), cost, isError);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return (output, null, false);
         }
     }
 

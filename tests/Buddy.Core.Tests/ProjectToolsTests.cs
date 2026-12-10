@@ -5,12 +5,13 @@ using Microsoft.Extensions.Options;
 
 namespace Buddy.Core.Tests;
 
-public class SecondRoundTests
+/// <summary>Tools around the project: skills map, Word report, timeline, links, commit rules, automatic model, quick notes.</summary>
+public class ProjectToolsTests
 {
     private string _root = "";
 
     [SetUp]
-    public void SetUp() => _root = Directory.CreateTempSubdirectory("buddy-round2-").FullName;
+    public void SetUp() => _root = Directory.CreateTempSubdirectory("buddy-tools-").FullName;
 
     [TearDown]
     public void TearDown() => Directory.Delete(_root, recursive: true);

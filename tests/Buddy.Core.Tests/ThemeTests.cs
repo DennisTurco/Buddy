@@ -27,9 +27,9 @@ public class ThemeTests
     }
 
     [Test]
-    public void There_are_six_built_in_themes_with_distinct_names()
+    public void There_are_seven_built_in_themes_with_distinct_names()
     {
-        Assert.That(ThemeColors.BuiltIn.Select(t => t.Name).Distinct().Count(), Is.EqualTo(6));
+        Assert.That(ThemeColors.BuiltIn.Select(t => t.Name).Distinct().Count(), Is.EqualTo(7));
     }
 
     [TestCaseSource(nameof(Themes))]

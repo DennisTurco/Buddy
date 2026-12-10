@@ -189,6 +189,46 @@ public static partial class Episodes
         return updated;
     }
 
+    /// <summary>
+    /// Removes the episodes dated before <paramref name="cutoff"/> (their sections, nothing else of the note). Returns
+    /// how many went. Their screenshots stay in Allegati: the vault's health page lists them as unused.
+    /// </summary>
+    public static int RemoveOlderThan(string path, DateOnly cutoff)
+    {
+        if (!File.Exists(path))
+        {
+            return 0;
+        }
+
+        var original = File.ReadAllText(path);
+        var newline = original.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var text = original.ReplaceLineEndings("\n");
+        var headings = Heading().Matches(text);
+        var real = Parse(text).Select(e => e.Key).ToHashSet(StringComparer.CurrentCultureIgnoreCase); // not the template's examples
+        var removed = 0;
+        for (var i = headings.Count - 1; i >= 0; i--)
+        {
+            var key = $"{headings[i].Groups["date"].Value} · {headings[i].Groups["title"].Value.Trim()}";
+            if (!real.Contains(key)
+                || !DateOnly.TryParseExact(headings[i].Groups["date"].Value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)
+                || day >= cutoff)
+            {
+                continue;
+            }
+
+            var end = i + 1 < headings.Count ? headings[i + 1].Index : text.Length;
+            text = text[..headings[i].Index] + text[end..];
+            removed++;
+        }
+
+        if (removed > 0)
+        {
+            VaultWriter.WriteAtomic(path, (text.TrimEnd('\n') + "\n").Replace("\n", newline));
+        }
+
+        return removed;
+    }
+
     /// <summary>The episodes a person took part in (by name or nickname), newest first.</summary>
     public static IReadOnlyList<Episode> Involving(IReadOnlyList<Episode> episodes, Person person)
     {

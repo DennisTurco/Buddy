@@ -1,0 +1,339 @@
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Buddy.Core.Vault;
+
+namespace Buddy.App.Project;
+
+/// <summary>
+/// The board's tools around the cards: import from the trackers, the open PRs shown on the cards, "＋" on a column,
+/// the tags, the ideas, the quick note and the tiles that open a page.
+/// </summary>
+public partial class ProjectWindow
+{
+    private static readonly HttpClient JiraHttp = new() { Timeout = TimeSpan.FromSeconds(30) };
+
+    /// <summary>Tests give the trackers instead of reading the settings and the git remote.</summary>
+    internal Func<Task<IReadOnlyList<Buddy.Core.Tracker.ITracker>>>? TrackerSource { get; set; }
+
+    /// <summary>Tests pick the cards instead of the dialog.</summary>
+    internal Func<TrackerImportWindow, Task<IReadOnlyList<Buddy.Core.Tracker.TrackerIssue>?>>? ShowTrackerImport { get; set; }
+
+    /// <summary>"⬇ Importa": the trackers of this project; one is used at once, with several a menu asks which.</summary>
+    private async void OnJiraImportClick(object? sender, RoutedEventArgs e)
+    {
+        _repo ??= new Buddy.Core.Repo.GitRepo(Microsoft.Extensions.Options.Options.Create(_settings), TimeProvider.System);
+        var repo = _repo;
+        var trackers = TrackerSource is { } source
+            ? await source()
+            : await Task.Run(() => Buddy.Core.Tracker.ProjectTrackers.AvailableAsync(_settings, SettingsStore.Folder, JiraHttp, repo));
+        switch (trackers.Count)
+        {
+            case 0:
+                await Settings.Dialogs.ShowMessageAsync(this,
+                    "Nessun tracker collegato a questo progetto. Le card arrivano da:\n"
+                    + "• Jira — indirizzo e token in Impostazioni → Assistente → Jira;\n"
+                    + "• issue di GitHub — se il repository è su GitHub (serve gh collegato con «gh auth login»);\n"
+                    + "• Azure Boards — token (PAT) in Impostazioni → Assistente → Azure DevOps, progetto dal repository o dalle impostazioni.");
+                return;
+            case 1:
+                await ImportAsync(trackers[0]);
+                return;
+        }
+
+        var menu = new ContextMenu { Placement = PlacementMode.BottomEdgeAlignedRight, PlacementTarget = JiraImportButton };
+        foreach (var tracker in trackers)
+        {
+            var item = new MenuItem { Header = $"Da {tracker.Name}" };
+            item.Click += async (_, _) => await ImportAsync(tracker);
+            menu.Items.Add(item);
+        }
+
+        // A ContextMenu, not a MenuFlyout: the flyout does not open on X11.
+        JiraImportButton.ContextMenu = menu;
+        menu.Open(JiraImportButton);
+    }
+
+    /// <summary>The cards assigned to you in <paramref name="tracker"/>, the new ones to pick, the picked ones appended to To-Do.</summary>
+    internal async Task ImportAsync(Buddy.Core.Tracker.ITracker tracker)
+    {
+        if (_board?.Columns.FirstOrDefault(c => c.Key == "todo") is not { } todo)
+        {
+            await Settings.Dialogs.ShowMessageAsync(this, "Nel vault non c'è la nota «To-Do»: le card importate vanno lì.");
+            return;
+        }
+
+        IReadOnlyList<Buddy.Core.Tracker.TrackerIssue> all;
+        JiraImportButton.IsEnabled = false;
+        JiraImportButton.Content = "⬇ Importa…";
+        try
+        {
+            all = await Task.Run(() => tracker.AssignedAsync());
+        }
+        catch (Exception ex) when (ex is Buddy.Core.Tracker.TrackerException or HttpRequestException or TaskCanceledException or UriFormatException
+                                       or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            await Settings.Dialogs.ShowMessageAsync(this, ex is Buddy.Core.Tracker.TrackerException ? ex.Message : $"Non riesco a leggere {tracker.Name}: {ex.Message}");
+            return;
+        }
+        finally
+        {
+            JiraImportButton.IsEnabled = true;
+            JiraImportButton.Content = "⬇ Importa";
+        }
+
+        var fresh = Buddy.Core.Tracker.TrackerImport.New(all, _board);
+        var window = new TrackerImportWindow(tracker.Name, fresh, all.Count - fresh.Count);
+        if (await (ShowTrackerImport?.Invoke(window) ?? window.ShowAndWaitAsync(this)) is not { Count: > 0 } picked)
+        {
+            return;
+        }
+
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        if (await WriteAsync(() =>
+            {
+                foreach (var issue in picked)
+                {
+                    VaultWriter.AppendItem(FullPath(todo.NotePath), BoardEntries.Sections["todo"], Buddy.Core.Tracker.TrackerImport.ToTask(issue, today));
+                }
+            }))
+        {
+            AfterEdit();
+        }
+    }
+
+    /// <summary>The open PR whose branch or title names the item's task (from the last read, see LoadPullRequestsAsync).</summary>
+    private Buddy.Core.Repo.PullRequestInfo? PullRequestOf(BoardItem item) =>
+        item.Id is { } id && _prs?.List is { } prs ? prs.FirstOrDefault(p => string.Equals(p.TaskId, id, StringComparison.OrdinalIgnoreCase)) : null;
+
+    private bool _loadingPullRequests;
+
+    /// <summary>
+    /// Reads the open PRs and their CI in the background (GitHub or Azure Repos, at most every 3 minutes) and shows
+    /// them on the board's cards.
+    /// </summary>
+    private async Task LoadPullRequestsAsync(bool refresh = false)
+    {
+        if (_loadingPullRequests || (!refresh && _prs is { } cached && DateTime.Now - cached.At < TimeSpan.FromMinutes(3)))
+        {
+            return;
+        }
+
+        _loadingPullRequests = true;
+        try
+        {
+            _repo ??= new Buddy.Core.Repo.GitRepo(Microsoft.Extensions.Options.Options.Create(_settings), TimeProvider.System);
+            var repo = _repo;
+            var (list, problem) = PullRequestSource is { } source
+                ? await source()
+                : await Task.Run(() => Buddy.Core.Tracker.ProjectTrackers.PullRequestsAsync(_settings, SettingsStore.Folder, JiraHttp, repo));
+            var changed = _prs is not { } before || !before.List.SequenceEqual(list);
+            _prs = (DateTime.Now, list, problem);
+            if (changed && list.Count > 0 && _view == "board")
+            {
+                Render();
+            }
+        }
+        finally
+        {
+            _loadingPullRequests = false;
+        }
+    }
+
+    /// <summary>Tests give the PRs instead of asking GitHub or Azure DevOps.</summary>
+    internal Func<Task<(IReadOnlyList<Buddy.Core.Repo.PullRequestInfo> List, string? Problem)>>? PullRequestSource { get; set; }
+
+    private async void OnColumnAddClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: ColumnView column })
+        {
+            await AddEntryAsync(column.Column);
+        }
+    }
+
+    /// <summary>Tests fill in the form instead of showing it as a dialog.</summary>
+    internal Func<EntryFormWindow, Task<NewEntry?>>? ShowEntryForm { get; set; }
+
+    /// <summary>"＋" on a column: the form, then the item written in the column's note in the flow's format.</summary>
+    internal async Task AddEntryAsync(BoardColumn column)
+    {
+        if (_board is null || !BoardEntries.Sections.TryGetValue(column.Key, out var section))
+        {
+            return;
+        }
+
+        var todo = _board.Columns.FirstOrDefault(c => c.Key == "todo");
+        var todoPath = todo is null ? null : FullPath(todo.NotePath);
+        var usedIds = _board.Columns.SelectMany(c => c.Items).Select(i => i.Id);
+        var nextId = BoardEntries.NextId(todoPath is not null && File.Exists(todoPath) ? File.ReadAllText(todoPath) : null, usedIds);
+        var knownTags = Tags.Defaults.Select(d => d.Name).Concat(_board.Columns.SelectMany(c => c.Items).SelectMany(i => i.TagList));
+
+        var form = new EntryFormWindow(column.Key, nextId, knownTags) { LocalAi = LocalAi };
+        if (await (ShowEntryForm?.Invoke(form) ?? form.ShowAndWaitAsync(this)) is not { } entry)
+        {
+            return;
+        }
+
+        var id = entry.Id.Length > 0 ? entry.Id : nextId;
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var text = column.Key switch
+        {
+            "appunti" => BoardEntries.Appunto(entry, today),
+            "controllare" => BoardEntries.ToReview(entry, id),
+            _ when entry.Waiting => BoardEntries.WaitingTask(entry, id),
+            _ => BoardEntries.Task(entry, id, today),
+        };
+
+        var written = await WriteAsync(() =>
+        {
+            VaultWriter.AppendItem(FullPath(column.NotePath), section, text);
+            if (column.Key != "appunti" && todoPath is not null && File.Exists(todoPath))
+            {
+                // The id is taken: the counter moves past it, as /smista does.
+                var content = File.ReadAllText(todoPath).Replace("\r\n", "\n");
+                var advanced = BoardEntries.AdvanceNextId(content, id);
+                if (advanced != content)
+                {
+                    VaultWriter.Save(todoPath, content, advanced);
+                }
+            }
+        });
+        if (written)
+        {
+            AfterEdit();
+        }
+    }
+
+    private void OnColumnActionClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: FlowAction action })
+        {
+            ClaudeRequested?.Invoke(action.Command);
+        }
+    }
+
+    private void OnTagFilterClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: TagOption tag })
+        {
+            _tagFilter = tag.Name == "Tutti" || tag.IsSelected ? null : tag.Name;
+            Render();
+        }
+    }
+
+    private async void OnTagPickClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: TagOption tag })
+        {
+            await ToggleTagAsync(tag.Name);
+        }
+    }
+
+    private async void OnTagOtherClick(object? sender, RoutedEventArgs e)
+    {
+        if (await Settings.Dialogs.AskAsync(this, "Tag", "Nome del tag (es. sicurezza, performance):") is { } name)
+        {
+            await ToggleTagAsync(name.ToLowerInvariant().Trim());
+        }
+    }
+
+    private async void OnTagRemoveClick(object? sender, RoutedEventArgs e) => await SetTagAsync(null);
+
+    /// <summary>Adds the tag to the item, or removes it when it already has it (an item can have several).</summary>
+    private Task ToggleTagAsync(string tag)
+    {
+        var tags = _selected?.Item.TagList.ToList() ?? [];
+        if (tags.RemoveAll(t => t.Equals(tag, StringComparison.OrdinalIgnoreCase)) == 0 && tag.Length > 0)
+        {
+            tags.Add(tag);
+        }
+
+        return SetTagAsync(tags.Count == 0 ? null : string.Join(", ", tags));
+    }
+
+    /// <summary>Writes [tag:: names] on the item's first line in its note (null removes it).</summary>
+    private async Task SetTagAsync(string? tag)
+    {
+        if (_selected is not { } card || card.Item.Raw.Length == 0)
+        {
+            return;
+        }
+
+        if (await WriteAsync(() => VaultWriter.ReplaceBlock(FullPath(card.Column.NotePath), card.Item.Raw, ItemFields.Set(card.Item.Raw, "tag", tag))))
+        {
+            AfterEdit();
+        }
+    }
+
+    private async void OnIdeasClick(object? sender, RoutedEventArgs e)
+    {
+        if (IdeaSource is null || _board is null)
+        {
+            return;
+        }
+
+        if (_board.Columns.FirstOrDefault(c => c.Key == "appunti") is not { } inbox)
+        {
+            await Settings.Dialogs.ShowMessageAsync(this, "Nel vault non c'è la nota «To-do Appunti»: creala in Obsidian e riprova.");
+            return;
+        }
+
+        var scheda = _vault.Notes.Where(n => n.Title.Equals("Scheda progetto", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(n => n.RelativePath.Length).FirstOrDefault()?.Content;
+        var window = new IdeasWindow(_board, scheda, FullPath(inbox.NotePath), _settings, IdeaSource);
+        window.SortRequested += () => ClaudeRequested?.Invoke("/smista");
+        await window.ShowDialog(this);
+        AfterEdit();
+    }
+
+    private void OnSortInboxClick(object? sender, RoutedEventArgs e) => ClaudeRequested?.Invoke("/smista");
+
+    private void OnTileClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: TileView tile })
+        {
+            ShowView(tile.Target);
+        }
+    }
+
+    private async void OnQuickNoteKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        var text = string.Join(' ', (QuickNote.Text ?? "").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+        if (text.Length == 0)
+        {
+            return;
+        }
+
+        if (_board?.Columns.FirstOrDefault(c => c.Key == "appunti") is not { } inbox)
+        {
+            await Settings.Dialogs.ShowMessageAsync(this, "Nel vault non c'è la nota «To-do Appunti»: creala in Obsidian e riprova.");
+            return;
+        }
+
+        // Same format as the notes written by hand: "- 2026-10-26 · text".
+        if (await WriteAsync(() => VaultWriter.AppendItem(FullPath(inbox.NotePath), "Appunti", $"- {DateTime.Today:yyyy-MM-dd} · {text}")))
+        {
+            QuickNote.Text = "";
+            QuickNoteDone.IsVisible = true;
+            _quickNoteDone.Stop();
+            _quickNoteDone.Start();
+            AfterEdit();
+        }
+    }
+
+    private void OnColumnTitleClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: ColumnView column })
+        {
+            OpenInObsidian(column.Column.NotePath);
+        }
+    }
+
+    private void OnStatusTitleClick(object? sender, RoutedEventArgs e) => OpenInNotesView(ProjectBoard.StatusNote);
+}

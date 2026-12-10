@@ -1,0 +1,4 @@
+#!/bin/sh
+# Entry point of the AppImage: Buddy's self-contained publish lives in usr/bin.
+here=$(dirname "$(readlink -f "$0")")
+exec "$here/usr/bin/Buddy.App" "$@"

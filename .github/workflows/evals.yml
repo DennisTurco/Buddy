@@ -1,0 +1,71 @@
+name: Evals
+
+# The prompt cases against the real models (CI only checks them with --dry-run): weekly and by hand, so a prompt or a
+# model that got worse shows up before a release. Needs the ANTHROPIC_API_KEY secret for the Claude cases; the local
+# ones run on Ollama installed here. Costs a little: the cases use haiku unless they say otherwise.
+on:
+  schedule:
+    - cron: '0 5 * * 1' # Monday 05:00 UTC
+  workflow_dispatch:
+    inputs:
+      filter:
+        description: 'Solo i casi il cui nome contiene questo testo (vuoto: tutti)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check the secret
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::Manca il secret ANTHROPIC_API_KEY (Settings → Secrets and variables → Actions)."
+            exit 1
+          fi
+
+      - name: Claude Code
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          (ollama serve > /tmp/ollama.log 2>&1 &)
+          for i in $(seq 1 30); do curl -sf http://localhost:11434/api/tags > /dev/null && break; sleep 2; done
+          # The model the app uses by default (src/Buddy.App/appsettings.json).
+          model=$(sed '1s/^\xEF\xBB\xBF//' src/Buddy.App/appsettings.json | jq -r '.Buddy.Ollama.Model // empty' 2>/dev/null)
+          ollama pull "${model:-llama3.2:3b}"
+
+      - name: Run the cases
+        env:
+          FILTER: ${{ inputs.filter }}
+        run: |
+          if [ -n "$FILTER" ]; then
+            dotnet run --project tests/Buddy.Evals -c Release -- --filter "$FILTER"
+          else
+            dotnet run --project tests/Buddy.Evals -c Release
+          fi
+
+      - name: Keep the answers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evals-results
+          path: tests/Buddy.Evals/results/
+          if-no-files-found: ignore

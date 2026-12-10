@@ -56,8 +56,7 @@ public class DocumentAttachmentTests
                 """);
         }
 
-        Assert.That(DocumentText.Read(path), Is.EqualTo("# Portale\nAccesso solo con SPID.").Using<string>((a, b) =>
-            string.Compare(a.ReplaceLineEndings("\n"), b, StringComparison.Ordinal)));
+        Assert.That(DocumentText.Read(path)?.ReplaceLineEndings("\n"), Is.EqualTo("# Portale\nAccesso solo con SPID."));
 
         var attachment = Attachment.FromFiles([path], maxChars: 1000);
         Assert.That(attachment.ToPromptText(1000), Does.Contain("Accesso solo con SPID."));

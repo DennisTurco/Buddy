@@ -5,15 +5,20 @@ using Microsoft.Extensions.Options;
 namespace Buddy.Core.Vault;
 
 /// <summary>
-/// Read-only view of the markdown notes of the active project folder.
-/// Notes are re-read lazily when the folder changes. Writes go through <see cref="VaultWriter"/> (project board only).
+/// Read-only view of the markdown notes of the active project folder. The first use reads them all; after that a
+/// change re-reads only the notes it names (a big vault stays quick), and only what is unclear (a folder renamed, too
+/// many events at once) reads everything again. Writes go through <see cref="VaultWriter"/>.
 /// </summary>
 public sealed class VaultIndex : IDisposable
 {
     private readonly string _root;
     private readonly FileSystemWatcher? _watcher;
     private readonly Lock _gate = new();
+    private List<VaultNote>? _all;
     private IReadOnlyList<VaultNote>? _notes;
+
+    /// <summary>Full paths of the notes changed since the last read (null with them: everything).</summary>
+    private readonly HashSet<string> _dirty = new(StringComparer.OrdinalIgnoreCase);
 
     public VaultIndex(IOptions<BuddySettings> settings)
     {
@@ -28,10 +33,10 @@ public sealed class VaultIndex : IDisposable
             IncludeSubdirectories = true,
             NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.DirectoryName,
         };
-        _watcher.Changed += (_, _) => Invalidate();
-        _watcher.Created += (_, _) => Invalidate();
-        _watcher.Deleted += (_, _) => Invalidate();
-        _watcher.Renamed += (_, _) => Invalidate();
+        _watcher.Changed += (_, e) => Invalidate(e.FullPath);
+        _watcher.Created += (_, e) => Invalidate(e.FullPath);
+        _watcher.Deleted += (_, e) => Invalidate(e.FullPath);
+        _watcher.Renamed += (_, e) => Invalidate(e.OldFullPath, e.FullPath);
         // Too many changes at once (the queue overflowed): which notes changed is unknown, so read them all again.
         _watcher.Error += (_, _) => Invalidate();
         _watcher.EnableRaisingEvents = true;
@@ -45,7 +50,21 @@ public sealed class VaultIndex : IDisposable
         {
             lock (_gate)
             {
-                return _notes ??= Load();
+                if (_notes is not null)
+                {
+                    return _notes;
+                }
+
+                if (_all is null)
+                {
+                    _all = Load();
+                }
+                else
+                {
+                    Update(_all);
+                }
+
+                return _notes = _all.ToList();
             }
         }
     }
@@ -79,15 +98,72 @@ public sealed class VaultIndex : IDisposable
     /// <summary>A note was added, changed, renamed or deleted. Raised on a background thread.</summary>
     public event Action? Changed;
 
-    private void Invalidate()
+    private void Invalidate() => Invalidate(null);
+
+    /// <summary>
+    /// The named notes are read again at next use; a path that is not a note (a folder renamed or deleted, whose notes
+    /// the watcher does not list one by one), or none, means everything.
+    /// </summary>
+    private void Invalidate(params string?[]? paths)
     {
         lock (_gate)
         {
             _notes = null;
+            if (paths is null || paths.Length == 0 || paths.Any(p => p is null || !p.EndsWith(".md", StringComparison.OrdinalIgnoreCase)))
+            {
+                _all = null;
+                _dirty.Clear();
+            }
+            else
+            {
+                _dirty.UnionWith(paths!);
+            }
         }
 
         Changed?.Invoke();
     }
+
+    /// <summary>Re-reads the changed notes in place, drops the deleted ones, adds the new ones at the end.</summary>
+    private void Update(List<VaultNote> notes)
+    {
+        foreach (var path in _dirty.ToList())
+        {
+            var relative = Path.GetRelativePath(_root, path);
+            var at = notes.FindIndex(n => string.Equals(n.RelativePath, relative, StringComparison.OrdinalIgnoreCase));
+            if (!File.Exists(path) || Hidden(relative))
+            {
+                if (at >= 0)
+                {
+                    notes.RemoveAt(at);
+                }
+
+                _dirty.Remove(path);
+                continue;
+            }
+
+            try
+            {
+                var note = new VaultNote(relative, File.ReadAllText(path, Encoding.UTF8));
+                if (at >= 0)
+                {
+                    notes[at] = note;
+                }
+                else
+                {
+                    notes.Add(note);
+                }
+
+                _dirty.Remove(path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Obsidian may hold the file while saving: the old text stays, and it is tried again next time.
+            }
+        }
+    }
+
+    /// <summary>Hidden folders: Obsidian's .trash (notes deleted from Buddy), .obsidian, .git.</summary>
+    private static bool Hidden(string relative) => relative.Split('/', '\\').Any(part => part.StartsWith('.'));
 
     private List<VaultNote> Load()
     {
@@ -96,11 +172,11 @@ public sealed class VaultIndex : IDisposable
             return [];
         }
 
+        _dirty.Clear();
         var notes = new List<VaultNote>();
         foreach (var path in Directory.EnumerateFiles(_root, "*.md", SearchOption.AllDirectories))
         {
-            // Hidden folders: Obsidian's .trash (notes deleted from Buddy), .obsidian, .git.
-            if (Path.GetRelativePath(_root, path).Split('/', '\\').Any(part => part.StartsWith('.')))
+            if (Hidden(Path.GetRelativePath(_root, path)))
             {
                 continue;
             }

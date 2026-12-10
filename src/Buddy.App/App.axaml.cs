@@ -30,6 +30,9 @@ public partial class App : Application
     /// <summary>Set by <see cref="Program"/>: the single-instance channel (null for the development tools).</summary>
     public static SingleInstance? Instance { get; set; }
 
+    /// <summary>A line for the chat at start (a backup restored at this start), set by Program before the app runs.</summary>
+    public static string? StartupNotice { get; set; }
+
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
@@ -44,6 +47,7 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             _desktop = desktop;
+            Accessibility.Register();
             desktop.Exit += (_, _) => CleanUp();
             Dispatcher.UIThread.Post(async () =>
             {
@@ -143,6 +147,8 @@ public partial class App : Application
         Resources["MentorAvatar"] = pet.Sprites.Frames(PetState.Idle, ChatMode.Local)[0];
         var bubble = _host.Services.GetRequiredService<BubbleWindow>();
         var settings = _host.Services.GetRequiredService<IOptions<BuddySettings>>().Value;
+        // Rapporto and come comunicare of the people's cards: in the journal, not in the (maybe shared) project vault.
+        Buddy.Core.Vault.People.PrivatePath = Buddy.Core.Vault.People.PrivatePathFor(settings.Mentor.JournalPath);
         Appearance.Current = settings.Appearance; // the form windows (settings, dialogs…) follow the chat's colours
         Appearance.FollowSystem(this, settings.Appearance); // light or dark with the desktop, when chosen
 
@@ -195,6 +201,12 @@ public partial class App : Application
         else
         {
             conversation.Greet();
+        if (StartupNotice is { } notice)
+        {
+            conversation.PostMentor("📦 " + notice);
+        }
+
+            _ = _host.Services.GetRequiredService<Buddy.Core.Mentor.MentorService>().CheckHealthAsync(); // problems said once, with /salute
         }
 
         pet.Clicked += (_, _) =>
@@ -348,6 +360,12 @@ public partial class App : Application
             });
         }
 
+        else if (settings.CheckForUpdates)
+        {
+            // A copy from a release: a newer release is said once (the next day's check finds the same one quiet).
+            _ = WatchReleasesAsync(conversation);
+        }
+
         pet.Show();
         _ = _host.Services.GetRequiredService<Buddy.Core.Llm.OllamaClient>().WarmUpAsync();
 
@@ -451,7 +469,7 @@ public partial class App : Application
                 // A one-off call in the vault folder, like the mentor's: no chat session, no permission prompts.
                 var result = await services.GetRequiredService<Buddy.Core.Claude.ClaudeOneShot>().RunAsync(
                     prompt, settings.ProjectPath, string.IsNullOrWhiteSpace(settings.Claude.Model) ? null : settings.Claude.Model,
-                    cancellationToken: cancellationToken);
+                    cancellationToken: cancellationToken, feature: "idee");
                 return (result.Success, result.Text);
             }
 
@@ -464,13 +482,15 @@ public partial class App : Application
 
             return (true, answer.ToString());
         };
+        _project.Usage = services.GetRequiredService<Buddy.Core.Chat.FeatureUsage>();
+        _project.FeatureUsed = key => _project?.Usage?.Record(key, DateOnly.FromDateTime(DateTime.Now));
         _project.TranscriptSource = async (prompt, cancellationToken) =>
         {
             // A call can be an hour long: cleaning it means writing it all again, so it gets more time than the usual 5 minutes.
             var settings = services.GetRequiredService<IOptions<BuddySettings>>().Value;
             var result = await services.GetRequiredService<Buddy.Core.Claude.ClaudeOneShot>().RunAsync(
                 prompt, settings.ProjectPath, string.IsNullOrWhiteSpace(settings.Claude.Model) ? null : settings.Claude.Model,
-                cancellationToken: cancellationToken, timeout: TimeSpan.FromMinutes(20));
+                cancellationToken: cancellationToken, timeout: TimeSpan.FromMinutes(20), feature: "trascrizioni");
             return (result.Success, result.Text);
         };
         // The board's own chat: the same conversation as the bubble, in a panel next to the board.
@@ -517,6 +537,27 @@ public partial class App : Application
     {
         Directory.CreateDirectory(_logs.Folder);
         Shell.Open(File.Exists(_logs.CurrentFile) ? _logs.CurrentFile : _logs.Folder);
+    }
+
+    /// <summary>Once at start and then daily: a newer release than this copy is announced in the chat, once per version.</summary>
+    private static async Task WatchReleasesAsync(Conversation conversation)
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        var current = typeof(App).Assembly.GetName().Version ?? new Version(0, 0);
+        while (true)
+        {
+            await Task.Delay(TimeSpan.FromMinutes(2)); // not in the way of the start
+            if (await Buddy.Core.ReleaseCheck.NewerAsync(http, current) is { } release
+                && !SettingsStore.ReleaseAnnounced(release.Version.ToString()))
+            {
+                SettingsStore.SetReleaseAnnounced(release.Version.ToString());
+                Dispatcher.UIThread.Post(() => conversation.PostMentor(
+                    $"🆕 È uscita **Buddy {release.Version.ToString(3)}** (tu hai la {current.ToString(3)}): [scaricala qui]({release.Url}). "
+                    + "Le impostazioni e il diario restano dove sono."));
+            }
+
+            await Task.Delay(TimeSpan.FromHours(24));
+        }
     }
 
     /// <summary>Starts a new buddy (which waits for this one to release the single-instance lock) and closes this one.</summary>

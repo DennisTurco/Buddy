@@ -242,7 +242,7 @@ public static class Memory
                     return ($"👥 Nel vault non c'è la nota {People.Note}: la scheda di {item.Extra} non c'è.", null);
                 }
 
-                var (done, change) = AiChanges.Write(path, source, summary,
+                var (done, change) = AiChanges.Write(People.FileFor(path, item.Field), source, summary,
                     () => People.ApplyChange(path, item.Extra, item.Field, "aggiungi", DatedFacts.Stamp(item.Text, "conversazione", today)));
                 return (done is null ? $"👥 Niente da aggiungere alla scheda di {item.Extra} (c'era già, o la scheda non c'è)." : $"👥 Scheda di {done.Value.Person.Name}: {item.Text}",
                     change);

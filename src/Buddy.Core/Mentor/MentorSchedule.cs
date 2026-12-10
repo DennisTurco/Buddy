@@ -37,6 +37,16 @@ public sealed class WeekStats
     public bool GuideSuggested { get; set; }
 }
 
+/// <summary>How a kind of mentor message was rated.</summary>
+public sealed class MentorFeedback
+{
+    public int Up { get; set; }
+    public int Down { get; set; }
+
+    /// <summary>Clearly unwelcome: at least 3 👎 and more than twice the 👍. Such messages come half as often.</summary>
+    public bool Unwelcome => Down >= 3 && Down > 2 * Up;
+}
+
 /// <summary>What has already happened, persisted between runs (dates in local time).</summary>
 public sealed class MentorState
 {
@@ -72,11 +82,36 @@ public sealed class MentorState
     /// <summary>Conversations already read for what to remember (their ids): read once each, also when reopened.</summary>
     public List<string> ConversationsRemembered { get; set; } = [];
 
+    /// <summary>The last day the move of the people's private fields to the journal was offered: at most once a week.</summary>
+    public DateOnly? PrivatePeopleOfferedOn { get; set; }
+
     /// <summary>The last day a reflection was offered: at most one a day.</summary>
     public DateOnly? ReflectionOfferedOn { get; set; }
 
     /// <summary>Tasks just gone to review, waiting for a quiet moment to ask what was learned.</summary>
     public List<string> PendingTaskRetros { get; set; } = [];
+
+    /// <summary>«/mentore pausa»: the last day the mentor stays quiet; null when not paused.</summary>
+    public DateOnly? PausedUntil { get; set; }
+
+    /// <summary>The day <see cref="Interruptions"/> counts for.</summary>
+    public DateOnly? InterruptionsDay { get; set; }
+
+    /// <summary>Messages the mentor sent on its own today (see <see cref="MentorSettings.MaxInterruptionsPerDay"/>).</summary>
+    public int Interruptions { get; set; }
+
+    /// <summary>👍/👎 given to the mentor's messages, by kind ("pillola", "chiacchierata"…).</summary>
+    public Dictionary<string, MentorFeedback> Feedback { get; set; } = [];
+
+    /// <summary>The day the last tip of the day was given, and the features already proposed (by id).</summary>
+    public DateOnly? TipDay { get; set; }
+    public List<string> TipsGiven { get; set; } = [];
+
+    /// <summary>The month («2026-12») old episodes were last proposed for removal: at most once a month.</summary>
+    public string? RetentionAskedMonth { get; set; }
+
+    /// <summary>The startup problems already said (see <see cref="HealthCheck.ProblemsKey"/>): the same ones are not repeated.</summary>
+    public string? HealthSaid { get; set; }
 
     /// <summary>Counters per week ("2026-W45"), the last <see cref="KeptWeeks"/> kept.</summary>
     public Dictionary<string, WeekStats> Weeks { get; set; } = [];

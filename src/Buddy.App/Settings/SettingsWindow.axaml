@@ -26,6 +26,8 @@
                         <TextBlock Text="Esporta backup…" />
                     </StackPanel>
                 </Button>
+                <Button Click="OnRestoreClick" Margin="0,4,8,4" Content="Ripristina…"
+                        ToolTip.Tip="Rimette i dati da un backup (.zip o con password). Buddy si riavvia; i dati di adesso restano in uno zip nella cartella dati." />
                 <TextBlock x:Name="BackupResult" Classes="hint" VerticalAlignment="Center" Margin="0" MaxWidth="260" TextTrimming="CharacterEllipsis" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
@@ -240,7 +242,7 @@
                                        ToolTip.Tip="Una cartella di note valide per più progetti (es. persone, glossario e decisioni dell'azienda): il buddy le cerca insieme al vault, segnate «comune», e non le modifica. Si salva con il progetto: i progetti della stessa azienda possono usare la stessa cartella, gli altri un'altra o nessuna" />
                             <DockPanel>
                                 <Button DockPanel.Dock="Right" Content="Sfoglia…" Click="OnBrowseSharedNotesClick" />
-                                <TextBox Text="{Binding SharedNotesPath}" Watermark="Nessuna (facoltativa)" />
+                                <TextBox Text="{Binding SharedNotesPath}" PlaceholderText="Nessuna (facoltativa)" />
                             </DockPanel>
                         </StackPanel>
 
@@ -554,6 +556,14 @@
                             <TextBlock x:Name="AzureTestResult" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="480" Classes="hint" Margin="0" />
                         </StackPanel>
 
+                        <TextBlock Text="Modo semplice" FontWeight="SemiBold" Margin="0,12,0,2" />
+                        <CheckBox IsChecked="{Binding Assistant.SimpleMode}"
+                                  Content="Nascondi le pagine e i comandi avanzati (persone, episodi, registro, trascrizioni, grafo, costi…)" />
+                        <TextBlock Classes="hint" Text="Per cominciare con meno cose. I comandi scritti a mano funzionano lo stesso; togli la spunta per riavere tutto." />
+                        <CheckBox IsChecked="{Binding CheckForUpdates}" Margin="0,8,0,0"
+                                  Content="Avvisami quando esce una versione nuova" />
+                        <TextBlock Classes="hint" Text="Solo per Buddy installato da un rilascio: una volta al giorno legge l'elenco pubblico dei rilasci su GitHub, senza mandare dati tuoi." />
+
                         <TextBlock Text="Risposte rapide" FontWeight="SemiBold" Margin="0,12,0,2" />
                         <CheckBox IsChecked="{Binding Assistant.QuickReplies}"
                                   Content="Sotto i messaggi che ti chiedono qualcosa, proponi 2-3 risposte da inviare con un clic" />
@@ -680,6 +690,19 @@
                             <NumericUpDown Value="{Binding Mentor.QuietAfterChatMinutes}" Minimum="0" Maximum="240" Increment="5" FormatString="0" Width="110" />
                             <TextBlock Text="minuti senza lavoro in chat" VerticalAlignment="Center" Margin="6,0,0,0"
                                        ToolTip.Tip="Mentre lavori con Claude o col modello locale il mentore non va fuori tema. 0 = nessuna attesa." />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                            <TextBlock Text="Al massimo" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <NumericUpDown Value="{Binding Mentor.MaxInterruptionsPerDay}" Minimum="0" Maximum="30" Increment="1" FormatString="0" Width="110" />
+                            <TextBlock Text="messaggi al giorno di mia iniziativa" VerticalAlignment="Center" Margin="6,0,0,0"
+                                       ToolTip.Tip="Pillole, ripassi, chiacchiere, pause, consigli: oltre il limite aspettano domani. Check-in, check-out e retro non contano. 0 = nessun limite." />
+                        </StackPanel>
+                        <CheckBox Content="Una volta al giorno, una funzione del buddy che non hai mai provato" IsChecked="{Binding Mentor.FeatureTips}" Margin="0,4,0,0" />
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                            <TextBlock Text="Proponi di togliere gli episodi più vecchi di" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <NumericUpDown Value="{Binding Mentor.EpisodeRetentionMonths}" Minimum="0" Maximum="120" Increment="1" FormatString="0" Width="110" />
+                            <TextBlock Text="mesi" VerticalAlignment="Center" Margin="6,0,0,0"
+                                       ToolTip.Tip="Sono note sui colleghi: una volta al mese il mentore propone di toglierle (con ↶ Annulla). 0 = mai." />
                         </StackPanel>
 
                         <TextBlock Text="Argomenti delle pillole" FontWeight="SemiBold" Margin="0,10,0,2" />

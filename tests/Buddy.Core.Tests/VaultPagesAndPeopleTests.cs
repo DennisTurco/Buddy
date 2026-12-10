@@ -7,12 +7,13 @@ using Microsoft.Extensions.Options;
 
 namespace Buddy.Core.Tests;
 
-public class ThirdRoundTests
+/// <summary>The vault pages (your pages, decisions, glossary, images) and the people side (cards, episodes, contacts, reminders).</summary>
+public class VaultPagesAndPeopleTests
 {
     private string _root = "";
 
     [SetUp]
-    public void SetUp() => _root = Directory.CreateTempSubdirectory("buddy-round3-").FullName;
+    public void SetUp() => _root = Directory.CreateTempSubdirectory("buddy-pages-").FullName;
 
     [TearDown]
     public void TearDown()

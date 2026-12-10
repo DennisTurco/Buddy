@@ -50,10 +50,88 @@ public sealed partial class MentorService
         });
         commands.Add(new ChatCommand(UndoAiCommand, "annulla una modifica scritta dall'AI", "id", CommandGroup.Mentor, Hidden: true), call =>
         {
-            var result = AiChanges.Undo(call.Rest.Trim());
-            _conversation.PostMentor(result.Ok ? result.Message : $"{result.Message} (pagina 🤖 Modifiche dell'AI della bacheca)");
+            // Several ids (one move written in two notes): undone from the last, so each finds its note as it left it.
+            foreach (var id in call.Rest.Split(' ', StringSplitOptions.RemoveEmptyEntries).Reverse())
+            {
+                var result = AiChanges.Undo(id);
+                _conversation.PostMentor(result.Ok ? result.Message : $"{result.Message} (pagina 🤖 Modifiche dell'AI della bacheca)");
+            }
+
             return Task.CompletedTask;
         });
+        commands.Add(new ChatCommand(MovePrivatePeopleCommand, "sposta rapporto e come comunicare delle Persone nel tuo diario", Group: CommandGroup.Mentor,
+            Hidden: true), _ =>
+        {
+            MovePrivatePeople();
+            return Task.CompletedTask;
+        });
+    }
+
+    // ---- Private fields of the people's cards -----------------------------------------------------------------------
+
+    /// <summary>The command of the button that moves "Rapporto" and "Come comunicare" out of the Persone note.</summary>
+    public const string MovePrivatePeopleCommand = "/persone-private";
+
+    /// <summary>
+    /// With a journal, the Persone note should not hold judgements about colleagues: while it still has "Rapporto" or
+    /// "Come comunicare" lines, the mentor offers (once a week) to move them to the private note. Nothing moves without the click.
+    /// </summary>
+    internal void OfferPrivatePeople()
+    {
+        var today = DateOnly.FromDateTime(Now);
+        if (People.PrivatePath is null || _state.PrivatePeopleOfferedOn is { } last && today.DayNumber - last.DayNumber < 7
+            || PeopleNote() is not { } note || !People.HasSharedPrivateFields(note.Content))
+        {
+            return;
+        }
+
+        _state.PrivatePeopleOfferedOn = today;
+        SaveState();
+        _conversation.Suggest(
+            $"🔒 Nella nota {People.Note} del progetto ci sono ancora **rapporto** e **come comunicare** di alcune persone. "
+            + $"Se il vault è condiviso li leggono anche loro: li sposto in «{People.PrivateNote}» nel tuo diario? Le schede restano uguali per te e per Claude.",
+            [new ChatAction("🔒 Sposta nel diario", MovePrivatePeopleCommand, $"Copia i due campi in {People.PrivateNote} e li toglie da {People.Note} (annullabile)")]);
+    }
+
+    /// <summary>
+    /// The move: first the private note gets the fields (a value already there wins), then they leave the Persone note.
+    /// Both writes go through <see cref="AiChanges"/>, and one button undoes both.
+    /// </summary>
+    internal void MovePrivatePeople()
+    {
+        if (People.PrivatePath is not { } privatePath)
+        {
+            _conversation.PostMentor("Serve la cartella del diario (Impostazioni → Mentore): è lì che vanno rapporto e come comunicare.");
+            return;
+        }
+
+        if (PeopleNote() is not { } note)
+        {
+            _conversation.PostMentor($"Nel vault non c'è la nota «{People.Note}».");
+            return;
+        }
+
+        var path = Path.Combine(_settings.ProjectPath, note.RelativePath);
+        try
+        {
+            const string Source = "spostamento nel diario";
+            var (moved, copied) = AiChanges.Write(privatePath, Source, $"rapporto e come comunicare da {People.Note}", () => People.CopyToPrivate(path));
+            if (moved.Count == 0)
+            {
+                _conversation.PostMentor($"🔒 In {People.Note} non c'è più niente da spostare.");
+                return;
+            }
+
+            var (_, stripped) = AiChanges.Write(path, Source, "tolti rapporto e come comunicare (sono nel diario)", () => People.StripPrivateFields(path));
+            var ids = new[] { copied?.Id, stripped?.Id }.OfType<string>().ToList();
+            _conversation.PostMentor(
+                $"🔒 Spostati rapporto e come comunicare di {string.Join(", ", moved)} in «{People.PrivateNote}» nel tuo diario: in {People.Note} non ci sono più.",
+                actions: ids.Count > 0 ? [new ChatAction("↶ Annulla", $"{UndoAiCommand} {string.Join(' ', ids)}", "Rimette i campi in Persone com'erano")] : null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _conversation.PostMentor($"Non riesco a spostare i campi: {ex.Message}");
+        }
     }
 
     // ---- Memory from the conversations ----------------------------------------------------------------------------
@@ -105,7 +183,7 @@ public sealed partial class MentorService
             _conversation.SetThinking(true);
         }
 
-        var result = await _claude.RunAsync(Memory.Prompt(Memory.Transcript(entries), known, people, today), _settings.ProjectPath, Settings.Model);
+        var result = await _claude.RunAsync(Memory.Prompt(Memory.Transcript(entries), known, people, today), _settings.ProjectPath, Settings.Model, feature: "memoria");
         if (manual)
         {
             _conversation.SetThinking(false);
@@ -226,7 +304,7 @@ public sealed partial class MentorService
         var today = DateOnly.FromDateTime(Now);
         var days = Settings.StaleFactDays > 0 ? Settings.StaleFactDays : 180;
         _conversation.SetThinking(true);
-        var result = await _claude.RunAsync(FactCheck.Prompt(notes, today, days), _settings.ProjectPath, Settings.Model);
+        var result = await _claude.RunAsync(FactCheck.Prompt(notes, today, days), _settings.ProjectPath, Settings.Model, feature: "memoria");
         _conversation.SetThinking(false);
         if (!result.Success || FactCheck.Parse(result.Text, notes) is not { } problems)
         {
