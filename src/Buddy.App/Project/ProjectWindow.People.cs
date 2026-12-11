@@ -152,6 +152,11 @@ public partial class ProjectWindow
                             { Local = PersonMergeAction + p.Name }],
                 };
             }).ToList();
+        if (filter.Length == 0)
+        {
+            cards.InsertRange(0, CandidateCards(people, said));
+        }
+
         return new PageContent(
             note is null ? "Nel vault non c'è ancora la nota «Persone»: la crea la prima «Nuova persona»."
                 : $"{people.Count} persone del progetto · click su una persona per modificarla · chiedi al Buddy «con chi parlo di …?»",
@@ -167,17 +172,81 @@ public partial class ProjectWindow
             filter.Length > 0 ? "Nessuna persona corrisponde alla ricerca." : "Ancora nessuna persona: aggiungine una con «＋ Nuova persona».");
     }
 
+    private const string PersonAddAction = "person:add:";
+    private const string NotAPersonAction = "person:not:";
+
+    /// <summary>
+    /// "Forse manca qualcuno": names the notes treat as people with no card yet, at the top of the page, each with
+    /// why and where; ＋ Aggiungi opens the form with the name, 🙈 hides it for good.
+    /// </summary>
+    private IEnumerable<PageCard> CandidateCards(IReadOnlyList<Person> people, IReadOnlyList<SaidEntry> said)
+    {
+        var others = _vault.Notes.ToList();
+        var shown = PeopleCandidates.Find(others, people, said, _settings.Mentor.UserName, new NotAPersonSet());
+        return shown.Select(c => new PageCard("Forse manca: " + c.Name, "non ha ancora una scheda",
+            c.Reasons.Select(r => new Chip(r, ChipKind.Warm)).Append(new Chip($"in {c.Notes.Count} not{(c.Notes.Count == 1 ? "a" : "e")}", ChipKind.Plain)).ToList(),
+            NoteLinks.ToMarkdown("Citata in: " + string.Join(", ", c.Notes.Take(6).Select(n => $"[[{n}]]")) + (c.Notes.Count > 6 ? "…" : "")),
+            null, "#A29DB8")
+        {
+            IsQuiet = true,
+            Actions =
+            [
+                new PageCardAction("＋ Aggiungi", $"Crea la scheda di {c.Name} in Persone.md (la completi nel modulo)", "") { Local = PersonAddAction + c.Name },
+                new PageCardAction("🙈 Non è una persona", $"Non proporre più «{c.Name}»", "") { Local = NotAPersonAction + c.Name },
+            ],
+        });
+    }
+
+    /// <summary>The names hidden with 🙈, read from the settings as they are asked for.</summary>
+    private sealed class NotAPersonSet : IReadOnlySet<string>
+    {
+        public bool Contains(string item) => SettingsStore.NotAPerson(item);
+
+        public int Count => 0;
+
+        public IEnumerator<string> GetEnumerator() => Enumerable.Empty<string>().GetEnumerator();
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+
+        public bool IsProperSubsetOf(IEnumerable<string> other) => throw new NotSupportedException();
+
+        public bool IsProperSupersetOf(IEnumerable<string> other) => throw new NotSupportedException();
+
+        public bool IsSubsetOf(IEnumerable<string> other) => throw new NotSupportedException();
+
+        public bool IsSupersetOf(IEnumerable<string> other) => throw new NotSupportedException();
+
+        public bool Overlaps(IEnumerable<string> other) => throw new NotSupportedException();
+
+        public bool SetEquals(IEnumerable<string> other) => throw new NotSupportedException();
+    }
+
+    /// <summary>＋ Aggiungi on a proposed name: the new person's form with the name in it.</summary>
+    internal async Task AddCandidateAsync(string name)
+    {
+        if (await PersonFormAsync(new PersonFields(name, "", "", "", "", "", "", null), isNew: true) is not { } person)
+        {
+            return;
+        }
+
+        var path = NoteTitled(People.Note) is { } note ? FullPath(note.RelativePath) : FullPath(People.Note + ".md");
+        if (await WriteAsync(() => People.Add(path, People.Format(person))))
+        {
+            AfterEdit();
+        }
+    }
+
     /// <summary>The form of a person, empty for a new one or filled in to edit; null when cancelled.</summary>
     internal Func<PersonFields?, Task<PersonFields?>>? ShowPersonForm { get; set; }
 
-    private async Task<PersonFields?> PersonFormAsync(PersonFields? person)
+    private async Task<PersonFields?> PersonFormAsync(PersonFields? person, bool isNew = false)
     {
         if (ShowPersonForm is { } stub)
         {
             return await stub(person); // tests
         }
 
-        var values = await Settings.Dialogs.FormAsync(this, person is null ? "Nuova persona" : $"Modifica «{person.Name}»",
+        var values = await Settings.Dialogs.FormAsync(this, person is null || isNew ? "Nuova persona" : $"Modifica «{person.Name}»",
             new Settings.Dialogs.Field("Nome", person?.Name ?? "", Required: true),
             new Settings.Dialogs.Field("Soprannomi e alias (come la chiamate, utente GitHub, nickname…; separati da virgola)", person?.Nicknames ?? ""),
             new Settings.Dialogs.Field("Compito (ruolo nel progetto, es. product owner, DBA, tester)", person?.Role ?? ""),

@@ -28,18 +28,47 @@ public sealed class VaultIndex : IDisposable
             return;
         }
 
-        _watcher = new FileSystemWatcher(_root, "*.md")
+        try
+        {
+            _watcher = Watch();
+        }
+        catch (IOException)
+        {
+            // No watcher to be had (on Linux: the user's inotify instances are all taken, by IDEs and the like): the
+            // notes are read again when older than WatcherlessMaxAge instead of on each change.
+            _watcher = null;
+        }
+    }
+
+    /// <summary>Without a file watcher, how long the notes read stay good.</summary>
+    private static readonly TimeSpan WatcherlessMaxAge = TimeSpan.FromSeconds(5);
+
+    /// <summary>When the notes were last read, to expire them without a watcher.</summary>
+    private long _readAt;
+
+    private FileSystemWatcher Watch()
+    {
+        var watcher = new FileSystemWatcher(_root, "*.md")
         {
             IncludeSubdirectories = true,
             NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.DirectoryName,
         };
-        _watcher.Changed += (_, e) => Invalidate(e.FullPath);
-        _watcher.Created += (_, e) => Invalidate(e.FullPath);
-        _watcher.Deleted += (_, e) => Invalidate(e.FullPath);
-        _watcher.Renamed += (_, e) => Invalidate(e.OldFullPath, e.FullPath);
-        // Too many changes at once (the queue overflowed): which notes changed is unknown, so read them all again.
-        _watcher.Error += (_, _) => Invalidate();
-        _watcher.EnableRaisingEvents = true;
+        try
+        {
+            watcher.Changed += (_, e) => Invalidate(e.FullPath);
+            watcher.Created += (_, e) => Invalidate(e.FullPath);
+            watcher.Deleted += (_, e) => Invalidate(e.FullPath);
+            watcher.Renamed += (_, e) => Invalidate(e.OldFullPath, e.FullPath);
+            // Too many changes at once (the queue overflowed): which notes changed is unknown, so read them all again.
+            watcher.Error += (_, _) => Invalidate();
+            watcher.EnableRaisingEvents = true;
+            return watcher;
+        }
+        catch
+        {
+            watcher.Dispose();
+            throw;
+        }
     }
 
     public bool IsAvailable => Directory.Exists(_root);
@@ -50,10 +79,19 @@ public sealed class VaultIndex : IDisposable
         {
             lock (_gate)
             {
+                if (_watcher is null && _all is not null && Environment.TickCount64 - _readAt > WatcherlessMaxAge.TotalMilliseconds)
+                {
+                    _notes = null;
+                    _all = null;
+                    _dirty.Clear();
+                }
+
                 if (_notes is not null)
                 {
                     return _notes;
                 }
+
+                _readAt = Environment.TickCount64;
 
                 if (_all is null)
                 {

@@ -9,7 +9,8 @@ namespace Buddy.App.Settings;
 
 /// <summary>
 /// First-run wizard: the user's name, the buddy's name and personality, interests (for the off-topic chats that
-/// keep company) and where the mentor keeps the journal. Built in code: a single scrolling form.
+/// keep company) and where the mentor keeps the journal, after a checklist of what the computer needs (Claude Code,
+/// Ollama and its model, the optional tools) with how to fix what is missing. Built in code: a single scrolling form.
 /// </summary>
 public sealed class FirstRunWindow : Window
 {
@@ -30,6 +31,11 @@ public sealed class FirstRunWindow : Window
     private readonly TextBox _journal = new();
     private readonly CheckBox _mentor = new() { Content = "Attiva il mentore (check-in, pillole, domande, compagnia)", IsChecked = true };
     private readonly CheckBox _example = new() { Content = "Crea un progetto di esempio (task, note e persone inventati) per guardarti intorno" };
+    /// <summary>The tools the computer needs: checked when the wizard opens and with "Ricontrolla".</summary>
+    private static readonly string[] Requirements = ["Claude Code", "Ollama", "Dettatura (Whisper)", "pdftotext"];
+
+    private readonly StackPanel _checks = new() { Spacing = 4 };
+    private readonly Button _recheck = new() { Content = Buddy.App.Chat.Icons.Label("↻ Ricontrolla"), Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 6, 0, 0) };
     private readonly CheckBox _simple = new() { Content = "Modo semplice: per cominciare, nascondi le pagine avanzate (persone, episodi, registro, trascrizioni…)" };
 
     public FirstRunWindow(BuddySettings current)
@@ -45,6 +51,13 @@ public sealed class FirstRunWindow : Window
         var form = new StackPanel { Margin = new Thickness(20) };
         form.Children.Add(new TextBlock { Text = "Ciao! Facciamo conoscenza 👋", FontSize = TextSize.Title, FontWeight = FontWeight.SemiBold });
         form.Children.Add(Hint("Bastano due minuti. Tutto si può cambiare dopo da Impostazioni."));
+
+        form.Children.Add(Heading("Cosa serve sul computer"));
+        form.Children.Add(Hint("Si può andare avanti anche se manca qualcosa: la parte che ne ha bisogno ti dirà cosa fare. /salute nella chat rifà il controllo."));
+        form.Children.Add(_checks);
+        _recheck.Click += async (_, _) => await CheckRequirementsAsync();
+        form.Children.Add(_recheck);
+        Opened += async (_, _) => await CheckRequirementsAsync();
 
         form.Children.Add(Heading("Come ti chiami?"));
         _userName.Text = _settings.Mentor.UserName;
@@ -145,6 +158,36 @@ public sealed class FirstRunWindow : Window
         form.Children.Add(start);
 
         Content = new ScrollViewer { Content = form, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
+    }
+
+    /// <summary>
+    /// Runs the startup check and shows its lines about the tools: ✓, or ✗/⚠ with how to fix it (selectable, to copy
+    /// a command like "ollama pull …"). A failing check never blocks the wizard.
+    /// </summary>
+    private async Task CheckRequirementsAsync()
+    {
+        _recheck.IsEnabled = false;
+        _checks.Children.Clear();
+        _checks.Children.Add(Hint("Controllo…"));
+        IReadOnlyList<HealthItem> items;
+        try
+        {
+            items = await HealthCheck.RunAsync(_settings, _settings.Repo.Path, HealthCheck.DefaultWhisperModel(_settings));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            items = [new HealthItem("Controllo", HealthLevel.Warning, $"non riuscito: {ex.Message}")];
+        }
+
+        _checks.Children.Clear();
+        foreach (var item in items.Where(i => Requirements.Contains(i.Name) || i.Name == "Controllo"))
+        {
+            var icon = item.Level switch { HealthLevel.Ok => "✓", HealthLevel.Info => "ℹ", HealthLevel.Warning => "⚠", _ => "✗" };
+            var text = $"{icon} {item.Name}: {item.Detail}" + (item.Level == HealthLevel.Ok || item.Fix.Length == 0 ? "" : $"\n    → {item.Fix}");
+            _checks.Children.Add(new SelectableTextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = TextSize.Body });
+        }
+
+        _recheck.IsEnabled = true;
     }
 
     /// <summary>Shows the wizard; completes with the chosen settings, or null if it was closed without finishing.</summary>

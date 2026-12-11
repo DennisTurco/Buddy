@@ -322,7 +322,7 @@ public sealed class ClaudeUsage(TimeProvider clock)
                     .ToDictionary(m => m.Key, m => new Dictionary<string, ModelStat>(m.Value, StringComparer.OrdinalIgnoreCase));
             }
 
-            File.WriteAllText(_path, JsonSerializer.Serialize(new Saved(Day, TodayCost, TodayTurns, new Dictionary<string, ModelStat>(_models),
+            Vault.VaultWriter.WriteAtomic(_path, JsonSerializer.Serialize(new Saved(Day, TodayCost, TodayTurns, new Dictionary<string, ModelStat>(_models),
                 new Dictionary<DateOnly, ModelStat>(_days.Where(d => d.Key.DayNumber >= Today.DayNumber - KeptDays)), limits, LimitsReadAt, requests, features), Json));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

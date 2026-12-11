@@ -52,6 +52,14 @@ jobs:
           model=$(sed '1s/^\xEF\xBB\xBF//' src/Buddy.App/appsettings.json | jq -r '.Buddy.Ollama.Model // empty' 2>/dev/null)
           ollama pull "${model:-llama3.2:3b}"
 
+      # The last runs' results come back from the cache, so the table says which cases changed since the previous run.
+      - name: Previous results
+        uses: actions/cache@v4
+        with:
+          path: tests/Buddy.Evals/results/
+          key: evals-results-${{ github.run_id }}
+          restore-keys: evals-results-
+
       - name: Run the cases
         env:
           FILTER: ${{ inputs.filter }}
@@ -61,6 +69,12 @@ jobs:
           else
             dotnet run --project tests/Buddy.Evals -c Release
           fi
+
+      - name: Summary
+        if: always()
+        run: |
+          latest=$(ls -d tests/Buddy.Evals/results/*/ 2>/dev/null | grep -v -- '-dry/$' | sort | tail -1)
+          if [ -n "$latest" ] && [ -f "$latest/risultati.md" ]; then cat "$latest/risultati.md" >> "$GITHUB_STEP_SUMMARY"; fi
 
       - name: Keep the answers
         if: always()

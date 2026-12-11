@@ -172,7 +172,7 @@ public static partial class FlowTemplate
             }
 
             Directory.CreateDirectory(Path.GetDirectoryName(file.Target)!);
-            File.WriteAllText(file.Target, file.Content);
+            VaultWriter.WriteAtomic(file.Target, file.Content);
             written.Add(file);
             if (file.Skill is { } skill)
             {
@@ -231,7 +231,7 @@ public static partial class FlowTemplate
         var updated = WithTemplateVersion(text, version);
         if (updated != text)
         {
-            File.WriteAllText(scheda, updated);
+            VaultWriter.WriteAtomic(scheda, updated);
         }
     }
 

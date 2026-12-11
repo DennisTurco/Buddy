@@ -42,6 +42,10 @@ public sealed partial class Conversation : INotifyPropertyChanged, IAsyncDisposa
     private string _turnRequest = "";
     private Attachment? _pendingAttachment;
     private TaskInfo? _currentTask;
+
+    /// <summary>The clock for timestamps and "today" (a fake one in tests).</summary>
+    private readonly TimeProvider _clock;
+
     private CancellationTokenSource? _happyTimer;
 
     public Conversation(
@@ -53,9 +57,11 @@ public sealed partial class Conversation : INotifyPropertyChanged, IAsyncDisposa
         ILogger<Conversation>? logger = null,
         ClaudeUsage? usage = null,
         LocalAi? localAi = null,
-        Context.SemanticIndex? semantic = null)
+        Context.SemanticIndex? semantic = null,
+        TimeProvider? clock = null)
     {
         _log = logger ?? NullLogger<Conversation>.Instance;
+        _clock = clock ?? TimeProvider.System;
         LocalAi = localAi;
         _semantic = semantic;
         _local = local;
@@ -112,7 +118,7 @@ public sealed partial class Conversation : INotifyPropertyChanged, IAsyncDisposa
             }
 
             _claudeBusy = value;
-            AnswerStarted = value ? DateTimeOffset.Now : _localAnswer is null ? null : AnswerStarted;
+            AnswerStarted = value ? _clock.GetLocalNow() : _localAnswer is null ? null : AnswerStarted;
             MarkWorkActivity();
             Notify(nameof(IsAnswering));
         }
@@ -132,7 +138,7 @@ public sealed partial class Conversation : INotifyPropertyChanged, IAsyncDisposa
     /// </summary>
     public DateTimeOffset? LastWorkActivity { get; private set; }
 
-    private void MarkWorkActivity() => LastWorkActivity = DateTimeOffset.Now;
+    private void MarkWorkActivity() => LastWorkActivity = _clock.GetLocalNow();
 
     /// <summary>When the current answer started, for the elapsed time shown while waiting.</summary>
     public DateTimeOffset? AnswerStarted { get; private set; }
@@ -405,7 +411,7 @@ public sealed partial class Conversation : INotifyPropertyChanged, IAsyncDisposa
 
         var stop = new CancellationTokenSource();
         _localAnswer = stop;
-        AnswerStarted = _routedAt ?? DateTimeOffset.Now; // from the message's sending, when the router read it first
+        AnswerStarted = _routedAt ?? _clock.GetLocalNow(); // from the message's sending, when the router read it first
         _routedAt = null;
         MarkWorkActivity();
         Notify(nameof(IsAnswering));
@@ -560,6 +566,11 @@ public sealed partial class Conversation : INotifyPropertyChanged, IAsyncDisposa
         if (_options.Value.GuidedMode)
         {
             AddSystem("🎓 Modalità guida attiva per questo progetto: Claude ti guida e rivede il tuo codice, ma non lo modifica.");
+        }
+
+        if (WorkModes.Normalize(_options.Value.WorkMode) == WorkModes.Strategy)
+        {
+            AddSystem("🧭 Modalità strategia attiva per questo progetto: Claude ragiona con te su obiettivi, scelte e rischi (si cambia in alto nella finestra del progetto).");
         }
 
         // Something to pick up again: offer it right away (the summary itself is built only when asked).

@@ -15,7 +15,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<VaultIndex>();
         services.AddSingleton<ContextBuilder>();
         services.AddSingleton(sp => new OllamaClient(
-            new HttpClient { Timeout = TimeSpan.FromMinutes(5) },
+            SharedHttp.Create(TimeSpan.FromMinutes(5)),
             sp.GetRequiredService<IOptions<BuddySettings>>()));
         services.AddSingleton<Repo.GitRepo>();
         services.AddSingleton<KnowledgeIndex>();

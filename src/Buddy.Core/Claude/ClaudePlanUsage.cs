@@ -22,7 +22,7 @@ public sealed class ClaudePlanUsage : IDisposable
     }
 
     private const string Endpoint = "https://api.anthropic.com/api/oauth/usage";
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
+    private static readonly HttpClient Http = SharedHttp.Create(TimeSpan.FromSeconds(15));
     private static readonly TimeSpan MinimumGap = TimeSpan.FromSeconds(30);
     private readonly SemaphoreSlim _busy = new(1, 1);
     private ITimer? _timer;

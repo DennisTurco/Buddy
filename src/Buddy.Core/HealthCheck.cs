@@ -140,7 +140,7 @@ public static class HealthCheck
     private static async Task<HealthItem> OllamaAsync(OllamaSettings ollama, HttpClient? http, CancellationToken cancellationToken)
     {
         var own = http is null;
-        http ??= new HttpClient();
+        http ??= SharedHttp.Create(TimeSpan.FromSeconds(100));
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

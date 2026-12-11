@@ -28,9 +28,13 @@ public sealed class ProjectPreset
     /// <summary>Guided mode: Claude teaches and does not edit this project's code.</summary>
     public bool GuidedMode { get; set; }
 
+    /// <summary>Strategy, execution or everything (<see cref="WorkModes"/>).</summary>
+    public string WorkMode { get; set; } = WorkModes.All;
+
     public static ProjectPreset From(BuddySettings settings, string name) => new()
     {
         GuidedMode = settings.GuidedMode,
+        WorkMode = settings.WorkMode,
         JiraProject = settings.JiraProject,
         AzureProject = settings.AzureProject,
         Name = name,
@@ -81,6 +85,7 @@ public sealed class ProjectPreset
         settings.JiraProject = JiraProject;
         settings.AzureProject = AzureProject;
         settings.GuidedMode = GuidedMode;
+        settings.WorkMode = WorkMode;
         settings.ActivePreset = Name;
     }
 

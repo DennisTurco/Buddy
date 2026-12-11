@@ -247,6 +247,15 @@ public partial class ProjectWindow
         {
             await AddPersonAliasesAsync(local[PersonAliasAction.Length..]);
         }
+        else if (local.StartsWith(PersonAddAction, StringComparison.Ordinal))
+        {
+            await AddCandidateAsync(local[PersonAddAction.Length..]);
+        }
+        else if (local.StartsWith(NotAPersonAction, StringComparison.Ordinal))
+        {
+            SettingsStore.SetNotAPerson(local[NotAPersonAction.Length..]);
+            await RenderPageAsync(_view);
+        }
         else if (local.StartsWith(PersonMergeAction, StringComparison.Ordinal))
         {
             await MergePeopleAsync(local[PersonMergeAction.Length..]);

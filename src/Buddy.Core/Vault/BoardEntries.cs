@@ -23,6 +23,9 @@ public sealed record NewEntry
 
     public string Type { get; init; } = "";
 
+    /// <summary>The goal the task serves ([obiettivo:: Nome], see <see cref="Goals"/>); empty: none.</summary>
+    public string Goal { get; init; } = "";
+
     public string Context { get; init; } = "";
 
     public string Where { get; init; } = "";
@@ -85,7 +88,8 @@ public static partial class BoardEntries
     public static string Task(NewEntry entry, string id, DateOnly day)
     {
         var text = new StringBuilder($"- [ ] {id} · {day:yyyy-MM-dd} · {Line(entry.Title)}");
-        text.Append(Field("priorita", entry.Priority)).Append(Field("stima", entry.Estimate)).Append(TagField(entry.Tags)).Append(Field("tipo", entry.Type));
+        text.Append(Field("priorita", entry.Priority)).Append(Field("stima", entry.Estimate)).Append(TagField(entry.Tags)).Append(Field("tipo", entry.Type))
+            .Append(Field(Goals.CardField, entry.Goal));
         AppendDetail(text, "Contesto", entry.Context);
         AppendDetail(text, "Dove", entry.Where);
         AppendDetail(text, "Fatto quando", entry.DoneWhen);
@@ -107,7 +111,7 @@ public static partial class BoardEntries
         }
 
         text.Append(Field("priorita", entry.Priority)).Append(Field("stima", entry.Estimate)).Append(TagField(entry.Tags));
-        text.Append(Field("tipo", entry.Type));
+        text.Append(Field("tipo", entry.Type)).Append(Field(Goals.CardField, entry.Goal));
         AppendDetail(text, "Contesto", entry.Context);
         AppendDetail(text, "Dove", entry.Where);
         AppendDetail(text, "Fatto quando", entry.DoneWhen);

@@ -153,6 +153,11 @@ public static class SettingsStore
     public static void SetReleaseAnnounced(string version) => SetFlag("release-told-" + SafeName(version), true);
 
     /// <summary>A page of the project window hidden from the side bar (🧭 Funzioni → Nascondi); still reachable with Ctrl+K.</summary>
+    /// <summary>A name "Forse manca qualcuno" proposed and the user said is not a person: not proposed again.</summary>
+    public static bool NotAPerson(string name) => GetFlag("not-person-" + SafeName(name.ToLowerInvariant()));
+
+    public static void SetNotAPerson(string name) => SetFlag("not-person-" + SafeName(name.ToLowerInvariant()), true);
+
     public static bool PageHidden(string page) => GetFlag("page-hidden-" + SafeName(page));
 
     public static void SetPageHidden(string page, bool hidden) => SetFlag("page-hidden-" + SafeName(page), hidden);

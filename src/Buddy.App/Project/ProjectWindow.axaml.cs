@@ -27,6 +27,7 @@ public partial class ProjectWindow : Window
     [
         ("overview", "🏠  Panoramica", "Panoramica"),
         ("board", "📋  Bacheca", "Bacheca"),
+        ("goals", "🎯  Obiettivi", "Obiettivi"),
         ("archive", "🗄  Archivio", "Archivio"),
         ("manualtests", "🧪  Test manuali", "Test manuali"),
         ("webtests", "🌐  Test web", "Test web"),
@@ -48,6 +49,9 @@ public partial class ProjectWindow : Window
         ("features", "🧭  Funzioni", "Le funzioni del buddy"),
     ];
 
+    /// <summary>The side bar's page labels (for tests: each emoji must be drawn as a line icon).</summary>
+    internal static IEnumerable<string> PageLabels => Views.Select(v => v.Label);
+
     private NoteGraph? _graph;
 
     private readonly VaultIndex _vault;
@@ -66,6 +70,9 @@ public partial class ProjectWindow : Window
     private List<NoteView> _notes = [];
     private List<CardView> _cards = [];
     private string _view = "overview";
+
+    /// <summary>The page on screen (for tests).</summary>
+    internal string CurrentView => _view;
     private CardView? _selected;
     private bool _editingCard;
     private bool _reloadPending; // the vault changed while a card was being edited
@@ -94,6 +101,7 @@ public partial class ProjectWindow : Window
         InitializeComponent();
         _vault = vault;
         _settings = settings.Value;
+        ShowWorkMode();
         _usage = usage;
         Mascot.Source = mascot;
 
@@ -510,6 +518,7 @@ public partial class ProjectWindow : Window
         StatusPanel.IsVisible = _board?.Status.Count > 0;
         RecentList.ItemsSource = done.Take(3).ToList();
         RecentPanel.IsVisible = done.Count > 0;
+        RenderWorkModeOverview();
 
         // Notes: not while one is edited, replacing the list would change the selection and close the editor.
         // StopEditingNote reloads.
@@ -529,7 +538,8 @@ public partial class ProjectWindow : Window
 
         // Side bar
         var open = Flow.Active.Sum(Total);
-        _navPages = Views.Where(v => (!_settings.Assistant.SimpleMode || !SimpleMode.AdvancedPages.Contains(v.Key)) && (v.Key == _view || !SettingsStore.PageHidden(v.Key))).Select(v => new NavItem(v.Key, v.Label, v.Key switch
+        _navPages = Views.Where(v => (!_settings.Assistant.SimpleMode || !SimpleMode.AdvancedPages.Contains(v.Key))
+                                     && (v.Key == _view || (!SettingsStore.PageHidden(v.Key) && WorkModes.Shows(_settings.WorkMode, v.Key)))).Select(v => new NavItem(v.Key, v.Label, v.Key switch
         {
             "board" when open > 0 => open.ToString(CultureInfo.InvariantCulture),
             "archive" when Total("fatti") + Total("rifiutati") > 0 => (Total("fatti") + Total("rifiutati")).ToString(CultureInfo.InvariantCulture),

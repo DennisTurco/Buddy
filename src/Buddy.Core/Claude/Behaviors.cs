@@ -75,7 +75,7 @@ public static class Behaviors
     public static string GuidedModeInstruction => Prompts.PromptLibrary.Render("Claude/guided-mode");
 
     /// <summary>
-    /// Everything appended to Claude's system prompt for the chat session: guided mode, the behaviours switched
+    /// Everything appended to Claude's system prompt for the chat session: guided mode, strategy mode, the behaviours switched
     /// away from the skills', the user's own notes and the quick replies; null when there is nothing.
     /// </summary>
     public static string? SystemPrompt(BuddySettings settings)
@@ -84,6 +84,11 @@ public static class Behaviors
         if (settings.GuidedMode)
         {
             parts.Add(GuidedModeInstruction);
+        }
+
+        if (WorkModes.Instruction(settings.WorkMode) is { } strategy)
+        {
+            parts.Add(strategy);
         }
 
         var preferences = All

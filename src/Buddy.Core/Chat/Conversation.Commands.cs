@@ -107,16 +107,16 @@ public sealed partial class Conversation
         Commands.Add(new("/appunto", "aggiunge una riga a To-do Appunti (anche Shift+🎤)", "testo"),
             call => Done(() => Instant(call.Input, _commands.AddQuickNote(call.Rest))));
         Commands.Add(new("/sentita", "segna che oggi hai sentito una persona (pagina Persone)", "nome"),
-            call => Done(() => Instant(call.Input, _commands.MarkContacted(call.Rest, DateOnly.FromDateTime(DateTime.Today)))));
+            call => Done(() => Instant(call.Input, _commands.MarkContacted(call.Rest, DateOnly.FromDateTime(_clock.GetLocalNow().DateTime)))));
         // The registry of what is said between colleagues (Registro.md and the calls): write, list, ask.
         Commands.Add(new("/detto", "segna nel registro un'informazione detta da qualcuno", "nome: cosa [#tema]"),
-            call => Done(() => Instant(call.Input, _commands.AddSaid(Vault.SaidKind.Info, call.Rest, DateOnly.FromDateTime(DateTime.Today)))));
+            call => Done(() => Instant(call.Input, _commands.AddSaid(Vault.SaidKind.Info, call.Rest, DateOnly.FromDateTime(_clock.GetLocalNow().DateTime)))));
         Commands.Add(new("/accordo", "segna nel registro un accordo preso con qualcuno", "nome: cosa [#tema]"),
-            call => Done(() => Instant(call.Input, _commands.AddSaid(Vault.SaidKind.Accordo, call.Rest, DateOnly.FromDateTime(DateTime.Today)))));
+            call => Done(() => Instant(call.Input, _commands.AddSaid(Vault.SaidKind.Accordo, call.Rest, DateOnly.FromDateTime(_clock.GetLocalNow().DateTime)))));
         Commands.Add(new("/impegno", "segna chi deve fare cosa, ed entro quando (io: se tocca a te)", "nome: cosa [entro giorno] [#tema]"),
-            call => Done(() => Instant(call.Input, _commands.AddSaid(Vault.SaidKind.Impegno, call.Rest, DateOnly.FromDateTime(DateTime.Today)))));
+            call => Done(() => Instant(call.Input, _commands.AddSaid(Vault.SaidKind.Impegno, call.Rest, DateOnly.FromDateTime(_clock.GetLocalNow().DateTime)))));
         Commands.Add(new("/impegni", "gli impegni aperti: tuoi e degli altri (anche di una persona)", "[nome]"),
-            call => Done(() => Instant(call.Input, _commands.Commitments(call.Rest, DateOnly.FromDateTime(DateTime.Today)))));
+            call => Done(() => Instant(call.Input, _commands.Commitments(call.Rest, DateOnly.FromDateTime(_clock.GetLocalNow().DateTime)))));
         Commands.Add(new("/chiedi", "domanda su cosa ci si è detti: risponde Claude dal registro e dalle call, con le fonti", "domanda"),
             AskSaidAsync);
         Commands.Add(new("/modelli", "i tuoi modelli di richiesta", "[nome = testo]"),
@@ -199,7 +199,7 @@ public sealed partial class Conversation
         }
 
         Mode = ChatMode.Claude;
-        await AskClaudeAsync(call.Input, attachment: null, promptOverride: _commands.AskPrompt(call.Rest, DateOnly.FromDateTime(DateTime.Today)));
+        await AskClaudeAsync(call.Input, attachment: null, promptOverride: _commands.AskPrompt(call.Rest, DateOnly.FromDateTime(_clock.GetLocalNow().DateTime)));
     }
 
     /// <summary>"/commit" and "/pr": Claude drafts the message from the diff, warned about the files to leave out.</summary>

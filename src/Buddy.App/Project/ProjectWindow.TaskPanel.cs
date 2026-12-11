@@ -302,7 +302,7 @@ public partial class ProjectWindow
         var before = BoardEdits.ToEntry(card.Item, card.Column.Key);
         var knownTags = Tags.Defaults.Select(d => d.Name).Concat(_board.Columns.SelectMany(c => c.Items).SelectMany(i => i.TagList));
         var form = new EntryFormWindow(BoardEdits.FormKind(card.Column.Key), card.Id ?? "", knownTags, before,
-            canWait: card.Column.Key is "todo" or "attesa" or "corso") { LocalAi = LocalAi };
+            canWait: card.Column.Key is "todo" or "attesa" or "corso", goals: GoalNames()) { LocalAi = LocalAi };
         if (await (ShowEntryForm?.Invoke(form) ?? form.ShowAndWaitAsync(this)) is not { } after)
         {
             if (form.RawRequested)

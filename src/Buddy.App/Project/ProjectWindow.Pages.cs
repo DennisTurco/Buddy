@@ -15,7 +15,7 @@ namespace Buddy.App.Project;
 public partial class ProjectWindow
 {
     /// <summary>The built-in generic pages (also in <see cref="Views"/>).</summary>
-    private static readonly HashSet<string> GenericPages = ["week", "flow", "costs", "decisions", "glossary", "people", "episodes", "profile", "calls", "registry", "commitments", "prs", "aichanges", "features"];
+    private static readonly HashSet<string> GenericPages = ["goals", "week", "flow", "costs", "decisions", "glossary", "people", "episodes", "profile", "calls", "registry", "commitments", "prs", "aichanges", "features"];
 
     private const string PagePrefix = "page:";
     private const string NewPageKey = "page:+";
@@ -55,6 +55,7 @@ public partial class ProjectWindow
 
             content = slow is not null ? await slow : key switch
             {
+                "goals" => GoalsPage(filter),
                 "decisions" => DecisionsPage(filter),
                 "glossary" => GlossaryPage(filter),
                 "people" => PeoplePage(filter),
@@ -212,6 +213,20 @@ public partial class ProjectWindow
             case "week:next":
                 _weekOffset = Math.Max(0, _weekOffset - 1);
                 await RenderPageAsync(_view);
+                break;
+            case "goal:new":
+                await NewGoalAsync();
+                break;
+            case "goal:note":
+                if (NoteTitled(Goals.Note) is { } goalsNote)
+                {
+                    OpenInNotesView(goalsNote.RelativePath);
+                }
+                else
+                {
+                    await NewGoalAsync();
+                }
+
                 break;
             case "decision:new":
                 await NewDecisionAsync();

@@ -299,7 +299,7 @@ public static class Memory
     public const int MaxDigestChars = 4000;
 
     /// <summary>
-    /// What the project remembers, for Claude at the start of a session: the latest decisions, the context, the open
+    /// What the project remembers, for Claude at the start of a session: the goals, the latest decisions, the context, the open
     /// points and the things learned (newest first, a few each), so it does not ask again what was already settled.
     /// Null when nothing is written yet.
     /// </summary>
@@ -317,6 +317,12 @@ public static class Memory
             {
                 parts.Add($"{heading}:\n{string.Join('\n', list)}");
             }
+        }
+
+        if (Content(Goals.Note) is { } goals)
+        {
+            Add("Obiettivi del progetto (dal più importante)", Goals.Parse(goals).Take(8)
+                .Select(g => g.Description.Length > 0 ? $"- {g.Name} — {g.Description}" : $"- {g.Name}"));
         }
 
         if (Content(Decisions.Note) is { } decisions)
@@ -344,6 +350,13 @@ public static class Memory
                    + "l'utente non dice il contrario, il contesto e le idee non sono task da implementare):\n\n" + string.Join("\n\n", parts);
         return text.Length > maxChars ? text[..maxChars].TrimEnd() + "\n[…]" : text;
     }
+
+    /// <summary>The open points of the Contesto note ("## Punti aperti"), newest first as written; empty without the note.</summary>
+    public static IReadOnlyList<string> OpenPoints(IEnumerable<VaultNote> notes, int max = 8) =>
+        notes.Where(n => n.Title.Equals(ContextNote, StringComparison.OrdinalIgnoreCase)).OrderBy(n => n.RelativePath.Length)
+            .FirstOrDefault() is { } context
+            ? Items(context.Content, OpenSection).Select(l => l[2..].Trim()).Where(l => l.Length > 0).Take(max).ToList()
+            : [];
 
     /// <summary>The top-level list items under a "## heading" of a note.</summary>
     private static IEnumerable<string> Items(string content, string heading)

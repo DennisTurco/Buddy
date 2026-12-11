@@ -639,6 +639,25 @@
                     </Button>
                 </DockPanel>
 
+                <!-- How the project is looked at: everything, the strategy or the execution (see WorkModes). -->
+                <Grid x:Name="WorkModeSwitch" DockPanel.Dock="Top" ColumnDefinitions="*,*,*" Margin="0,0,0,14">
+                    <Button x:Name="WorkModeAll" Grid.Column="0" Classes="tagfilter" Tag="" Margin="0,0,4,0"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="OnWorkModeClick"
+                            ToolTip.Tip="Tutte le pagine del progetto">
+                        <chat:IconLabel Label="Tutto" />
+                    </Button>
+                    <Button x:Name="WorkModeStrategy" Grid.Column="1" Classes="tagfilter" Tag="strategy" Margin="0,0,4,0"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="OnWorkModeClick"
+                            ToolTip.Tip="Strategia: obiettivi, decisioni, persone e accordi; Claude ragiona con te su priorità, alternative e rischi">
+                        <chat:IconLabel Label="🧭 Strategia" />
+                    </Button>
+                    <Button x:Name="WorkModeExecution" Grid.Column="2" Classes="tagfilter" Tag="execution" Margin="0"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="OnWorkModeClick"
+                            ToolTip.Tip="Operativa: il flusso dei task, i test e le PR">
+                        <chat:IconLabel Label="⚙ Operativa" />
+                    </Button>
+                </Grid>
+
                 <StackPanel DockPanel.Dock="Bottom" Spacing="8">
                     <Border x:Name="UsageCard" Classes="usage" Margin="0,0,0,8">
                         <StackPanel Spacing="6">
@@ -810,6 +829,47 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+
+                        <!-- Strategy mode: what was decided and what is still open, instead of the flow's charts. -->
+                        <Grid x:Name="StrategyPanel" ColumnDefinitions="*,16,*" IsVisible="False">
+                            <Border Classes="panel">
+                                <StackPanel>
+                                    <chat:IconLabel Classes="section" Label="⚖ Ultime decisioni" />
+                                    <TextBlock x:Name="NoDecisions" Classes="empty" Text="Nessuna decisione registrata: le scelte fatte e il perché finiscono in Decisioni." />
+                                    <ItemsControl x:Name="StrategyDecisions">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="p:StrategyLine">
+                                                <StackPanel Margin="0,4,0,6">
+                                                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+                                                    <TextBlock Text="{Binding Sub}" IsVisible="{Binding HasSub}" Classes="muted"
+                                                               FontSize="{x:Static app:TextSize.Small}" TextWrapping="Wrap" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Button Classes="action" Margin="0,6,0,0" Click="OnStrategyDecisionsClick">
+                                        <chat:IconLabel Label="⚖ Tutte le decisioni" />
+                                    </Button>
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Column="2" Classes="panel">
+                                <StackPanel>
+                                    <chat:IconLabel Classes="section" Label="❓ Punti aperti" />
+                                    <TextBlock x:Name="NoOpenPoints" Classes="empty" Text="Nessun punto aperto in Contesto: le domande ancora senza risposta le propone /ricorda." />
+                                    <ItemsControl x:Name="StrategyOpenPoints">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="p:StrategyLine">
+                                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap" Margin="0,4,0,6" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Button Classes="action" Margin="0,6,0,0" Click="OnStrategyAskClick"
+                                            ToolTip.Tip="Chiede a Claude di aiutarti a decidere sui punti aperti, con opzioni, rischi e una raccomandazione">
+                                        <chat:IconLabel Label="🧭 Ragioniamoci con Claude" />
+                                    </Button>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
 
                         <Grid x:Name="OverviewTop" ColumnDefinitions="3*,16,2*">
                             <Border Classes="panel">

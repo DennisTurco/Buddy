@@ -1,0 +1,161 @@
+using System.Text;
+using Buddy.Core.Vault;
+
+namespace Buddy.App.Project;
+
+/// <summary>
+/// 🎯 Obiettivi: the board seen by goal instead of by step. Each goal of the Obiettivi note (or named on a card with
+/// [obiettivo:: Nome]) is a card with how much is closed, what is in progress or waiting, and the open tasks; the open
+/// work serving no goal comes last, so it shows. "🧭 Prossimo passo" asks Claude what would move the goal forward.
+/// </summary>
+public partial class ProjectWindow
+{
+    /// <summary>The goals to offer in a task's form: the note's and those already on cards.</summary>
+    private IReadOnlyList<string> GoalNames() =>
+        _board is null ? []
+            : Goals.Group(_board, NoteTitled(Goals.Note) is { } note ? Goals.Parse(note.Content) : [])
+                .Select(p => p.Goal.Name).Where(n => n != Goals.NoGoal).ToList();
+
+    private PageContent GoalsPage(string filter)
+    {
+        if (_board is null)
+        {
+            return new PageContent("", null, [], [], "La bacheca non è disponibile.");
+        }
+
+        var note = NoteTitled(Goals.Note);
+        var progress = Goals.Group(_board, note is null ? [] : Goals.Parse(note.Content));
+        var shown = progress.Where(p => filter.Length == 0
+                                        || p.Goal.Name.Contains(filter, StringComparison.CurrentCultureIgnoreCase)
+                                        || p.Open.Concat(p.Done).Any(i => i.Item.Matches(filter))).ToList();
+        var cards = shown.Select(p => GoalCard(p, note)).ToList();
+
+        var goals = progress.Count(p => p.Goal.Name != Goals.NoGoal);
+        var loose = progress.FirstOrDefault(p => p.Goal.Name == Goals.NoGoal)?.Open.Count ?? 0;
+        return new PageContent(
+            goals == 0
+                ? "Il lavoro visto per obiettivo: scrivi gli obiettivi del progetto e collega i task con [obiettivo:: Nome]"
+                : $"{goals} {(goals == 1 ? "obiettivo" : "obiettivi")}"
+                  + (loose > 0 ? $" · {loose} task aperti senza obiettivo" : " · ogni task aperto serve un obiettivo"),
+            null, cards,
+            [
+                new PageButton("＋ Nuovo obiettivo", "goal:new", "Una riga in Obiettivi.md: il risultato e perché conta"),
+                new PageButton("📝 Nota Obiettivi", "goal:note", "Apri la nota per riordinare o riscrivere gli obiettivi"),
+            ],
+            filter.Length > 0 ? "Nessun obiettivo corrisponde alla ricerca."
+                : "Nessun obiettivo ancora. Aggiungine uno con «＋ Nuovo obiettivo», poi nei task scrivi [obiettivo:: Nome] (o sceglilo in ✏ Modifica).");
+    }
+
+    private PageCard GoalCard(GoalProgress p, VaultNote? note)
+    {
+        var loose = p.Goal.Name == Goals.NoGoal;
+        var chips = new List<Chip>();
+        if (!loose)
+        {
+            chips.Add(p.Percent is { } percent
+                ? new Chip($"{p.Done.Count}/{p.Done.Count + p.Open.Count} chiusi · {percent}%", percent >= 70 ? ChipKind.Good : ChipKind.Plain)
+                : new Chip("nessun task", ChipKind.Warm));
+        }
+
+        if (p.InProgress.Count() is > 0 and var running)
+        {
+            chips.Add(new Chip($"▶ {running} in corso", ChipKind.Plain));
+        }
+
+        if (p.Waiting.Count() is > 0 and var waiting)
+        {
+            chips.Add(new Chip($"⏸ {waiting} in attesa", ChipKind.Hot));
+        }
+
+        if (p.Ideas.Count > 0)
+        {
+            chips.Add(new Chip($"💡 {p.Ideas.Count} {(p.Ideas.Count == 1 ? "idea" : "idee")}", ChipKind.Plain));
+        }
+
+        var body = new StringBuilder();
+        if (!loose && p.Goal.Description.Length > 0)
+        {
+            body.Append('_').Append(p.Goal.Description).Append("_\n\n");
+        }
+
+        // The steps nearest to done first: what to review, what runs, what waits, what is to do.
+        foreach (var item in p.Open.OrderBy(i => Array.IndexOf(["controllare", "corso", "attesa", "todo"], i.Column.Key)).Take(8))
+        {
+            body.Append("- ");
+            if (item.Item.Id is { } id)
+            {
+                body.Append("**").Append(id).Append("** ");
+            }
+
+            body.Append(PlainTitle(item.Item.Title, 110)).Append(" · *").Append(item.Column.Title.ToLowerInvariant()).Append('*');
+            if (item.Column.Key == "attesa" && item.Item.Field("fino", "motivo") is { } why)
+            {
+                body.Append(" — ").Append(why);
+            }
+
+            body.Append('\n');
+        }
+
+        if (p.Open.Count > 8)
+        {
+            body.Append($"- … e altri {p.Open.Count - 8}\n");
+        }
+        else if (p.Open.Count == 0 && !loose)
+        {
+            body.Append(p.Done.Count > 0
+                ? "Niente di aperto: è raggiunto, o manca il prossimo passo?"
+                : "Nessun task ancora: qual è il primo passo concreto?");
+        }
+
+        return new PageCard(loose ? Goals.NoGoal : p.Goal.Name, loose ? p.Goal.Description : null, chips,
+            NoteLinks.ToMarkdown(body.ToString().TrimEnd()), loose ? null : note?.RelativePath,
+            loose ? "#A29DB8" : p.Percent >= 70 ? "#5FBF77" : p.Waiting.Any() ? "#FF8A65" : "#F2B544")
+        {
+            Actions = loose ? [] : [new PageCardAction("🧭 Prossimo passo", "Chiedi a Claude cosa farebbe avanzare questo obiettivo", NextStepRequest(p))],
+        };
+    }
+
+    /// <summary>What Claude is asked for a goal: where it stands, and the most useful next step (proposed, not written).</summary>
+    private static string NextStepRequest(GoalProgress p)
+    {
+        static string Line(GoalItem i) => $"- [{i.Column.Title}] {(i.Item.Id is { } id ? id + " " : "")}{i.Item.Title}";
+        var text = new StringBuilder($"/c Obiettivo del progetto: «{p.Goal.Name}»");
+        if (p.Goal.Description.Length > 0)
+        {
+            text.Append($" ({p.Goal.Description})");
+        }
+
+        text.Append(".\nChiusi: ").Append(p.Done.Count).Append('\n');
+        foreach (var item in p.Open.Concat(p.Ideas))
+        {
+            text.Append(Line(item)).Append('\n');
+        }
+
+        text.Append("Siamo sulla strada giusta per raggiungerlo? Qual è il prossimo passo più utile, cosa manca e cosa toglierei? "
+                    + "Se servono task nuovi proponili, senza scriverli nelle note.");
+        return text.ToString();
+    }
+
+    private async Task NewGoalAsync()
+    {
+        var values = await Settings.Dialogs.FormAsync(this, "Nuovo obiettivo",
+            new Settings.Dialogs.Field("Obiettivo (il risultato, breve: es. «Primi 10 clienti paganti»)", Required: true),
+            new Settings.Dialogs.Field("Perché conta, o come capisci di averlo raggiunto", Multiline: true));
+        if (values is null)
+        {
+            return;
+        }
+
+        var path = NoteTitled(Goals.Note) is { } note ? FullPath(note.RelativePath) : FullPath(Goals.Note + ".md");
+        var line = Goals.Format(values[0].Replace("[", "(").Replace("]", ")"), values[1].ReplaceLineEndings(" "));
+        if (await WriteAsync(() =>
+            {
+                var text = File.Exists(path) ? File.ReadAllText(path) : Goals.Template.Replace("\n", Environment.NewLine);
+                var newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+                VaultWriter.WriteAtomic(path, text.TrimEnd() + newline + (text.Contains("\n- ", StringComparison.Ordinal) ? "" : newline) + line + newline);
+            }))
+        {
+            AfterEdit();
+        }
+    }
+}

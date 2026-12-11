@@ -750,6 +750,47 @@ public class PagesAndPaletteTests
     }
 
     [AvaloniaTest]
+    public async Task Someone_the_notes_name_without_a_card_is_proposed_and_added_with_a_click()
+    {
+        var root = Directory.CreateTempSubdirectory("buddy-candidate-").FullName;
+        try
+        {
+            var project = Path.Combine(root, "Progetti", "Demo");
+            Buddy.Core.Vault.FlowTemplate.CreateProject(project, "Demo");
+            File.WriteAllText(Path.Combine(project, "Accordi.md"), "# Accordi\n\n- Il contratto lo segue lui [chi:: Alì]\n");
+            var settings = new BuddySettings { ProjectPath = project };
+            using var vault = new VaultIndex(Options.Create(settings));
+            var window = new ProjectWindow(vault, Options.Create(settings)) { Width = 1200, Height = 700 };
+            window.Show();
+            window.ShowView("people");
+            await Settle();
+
+            IEnumerable<string> Titles() => ((IEnumerable<PageCard>)window.PageCards.ItemsSource!).Select(c => c.Title);
+            Assert.That(Titles(), Does.Contain("Forse manca: Alì"));
+
+            Buddy.Core.Vault.PersonFields? shown = null;
+            window.ShowPersonForm = person =>
+            {
+                shown = person;
+                return Task.FromResult<Buddy.Core.Vault.PersonFields?>(person! with { Role = "partner" });
+            };
+            await window.AddCandidateAsync("Alì");
+            vault.Refresh();
+            window.ShowView("overview");
+            window.ShowView("people");
+            await Settle();
+
+            Assert.That(shown?.Name, Is.EqualTo("Alì"), "the form starts with the name");
+            Assert.That(File.ReadAllText(Path.Combine(project, "Persone.md")), Does.Contain("## Alì"));
+            Assert.That(Titles(), Does.Not.Contain("Forse manca: Alì").And.Contain("Alì"), "now a person, no longer a proposal");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [AvaloniaTest]
     public async Task The_mouse_side_buttons_go_back_and_forward_between_pages()
     {
         var root = Directory.CreateTempSubdirectory("buddy-history-").FullName;

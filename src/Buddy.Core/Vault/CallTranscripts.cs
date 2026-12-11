@@ -175,7 +175,7 @@ public static partial class CallTranscripts
             target = FreeFile(Path.GetDirectoryName(file)!, date, title, file);
         }
 
-        File.WriteAllText(target, text.Replace("\n", Environment.NewLine));
+        VaultWriter.WriteAtomic(target, text.Replace("\n", Environment.NewLine));
         if (!string.Equals(target, file, StringComparison.OrdinalIgnoreCase))
         {
             File.Delete(file);

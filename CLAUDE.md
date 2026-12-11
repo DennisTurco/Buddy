@@ -33,5 +33,6 @@ dotnet run --project tests/Buddy.Evals -- --dry-run
 - Niente scritto nel vault senza un clic dell'utente: le proposte (es. `/ricorda`) passano da pulsanti, le scritture da `AiChanges.Write` (annullabili).
 - Impostazioni in `BuddySettings.cs` e `Settings/<Sezione>Settings.cs` di Buddy.Core (default lì) e modificabili da `Settings/SettingsWindow`.
 - Le pagine della finestra del progetto stanno ciascuna in un `ProjectWindow.<Pagina>.cs` (classe partial).
+- Icone: niente emoji colorate nell'interfaccia. Un'etichetta che inizia con un'emoji (pagine della barra laterale, pulsanti, titoli di sezione, chip, azioni delle card) passa da `chat:IconLabel` / `Icons.Label`, che la disegna come icona a linea: ogni emoji nuova va aggiunta in `Icons.ForEmoji` (`Chat/LineIcon.cs`) con la sua `StreamGeometry` (24×24, solo tratti) in `Theme.axaml`. Mai `Content="🎯 …"` su un pulsante. I testi semplici (titoli delle card, markdown) restano senza emoji.
 - Su Linux/X11 i drop-down dei pulsanti usano `ContextMenu`, non `MenuFlyout`.
 - Non fare commit finché l'utente non ha provato le modifiche.

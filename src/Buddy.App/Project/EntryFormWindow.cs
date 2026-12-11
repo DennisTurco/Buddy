@@ -38,6 +38,9 @@ public sealed class EntryFormWindow : Window
     private const string NoPriority = "—";
     private readonly TextBox _estimate = new() { Text = "1h", Width = 80, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBox _type = Box("Facoltativo: uno dei tipi della Scheda progetto");
+    private readonly TextBox _goal = Box("Facoltativo: a quale obiettivo del progetto serve");
+
+    internal TextBox GoalBox => _goal;
     private readonly TextBox _context = Box("Link a una nota o una frase (anche la descrizione, se la incolli)", multiline: true);
     private readonly Button _assist = new() { Classes = { "small" }, VerticalAlignment = VerticalAlignment.Center, IsVisible = false, Margin = new Thickness(0, 0, 6, 0) };
     private Dictionary<TextBox, string?>? _beforeAssist;
@@ -61,7 +64,9 @@ public sealed class EntryFormWindow : Window
     /// <param name="knownTags">The common tags plus those already used on the board.</param>
     /// <param name="existing">When editing: the item as an entry (<see cref="BoardEdits.ToEntry"/>), shown in the fields.</param>
     /// <param name="canWait">Whether "In attesa" is offered (not for an idea of Da valutare).</param>
-    public EntryFormWindow(string kind, string nextId, IEnumerable<string> knownTags, NewEntry? existing = null, bool canWait = true)
+    /// <param name="goals">The project's goals, offered as buttons that fill the Obiettivo field of a task.</param>
+    public EntryFormWindow(string kind, string nextId, IEnumerable<string> knownTags, NewEntry? existing = null, bool canWait = true,
+        IReadOnlyList<string>? goals = null)
     {
         _kind = kind == "attesa" ? "todo" : kind;
         _editing = existing is not null;
@@ -123,6 +128,20 @@ public sealed class EntryFormWindow : Window
                 Add(form, "Dove", _where);
                 Add(form, "Assegnato da", _assignedBy);
                 Add(form, "Tipo", _type);
+                Add(form, "Obiettivo", _goal);
+                if (goals is { Count: > 0 })
+                {
+                    var picks = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
+                    foreach (var goal in goals)
+                    {
+                        var pick = new Button { Content = Icons.Label("🎯 " + goal), Classes = { "small" }, Margin = new Thickness(0, 0, 6, 6) };
+                        pick.Click += (_, _) => _goal.Text = _goal.Text?.Trim() == goal ? "" : goal;
+                        picks.Children.Add(pick);
+                    }
+
+                    form.Children.Add(picks);
+                }
+
                 break;
             case "controllare":
                 Add(form, "Cambiato", _changed);
@@ -331,6 +350,7 @@ public sealed class EntryFormWindow : Window
         _priority.SelectedItem = BoardEntries.Priorities.Contains(entry.Priority) ? entry.Priority : NoPriority;
         _estimate.Text = entry.Estimate;
         _type.Text = entry.Type;
+        _goal.Text = entry.Goal;
         _context.Text = entry.Context;
         _where.Text = entry.Where;
         _doneWhen.Text = entry.DoneWhen;
@@ -374,6 +394,7 @@ public sealed class EntryFormWindow : Window
         Note = Text(_note),
         Estimate = Text(_estimate),
         Type = Text(_type),
+        Goal = Text(_goal),
         Context = _context.Text?.Trim() ?? "",
         Where = Text(_where),
         DoneWhen = _doneWhen.Text ?? "",

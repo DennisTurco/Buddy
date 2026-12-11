@@ -125,7 +125,9 @@ public sealed partial class Conversation
         // Automatic choice: a short question goes to a light model, a task skill to the strongest; the CLI restarts on
         // the same session when the model changes.
         var model = ChooseModel(text, attachment, promptOverride);
-        if (_claude is { IsRunning: true } running && !string.Equals(running.ModelOverride, model, StringComparison.OrdinalIgnoreCase))
+        // The same for a new work mode: its instructions are in the system prompt, read when the CLI starts.
+        if (_claude is { IsRunning: true } running
+            && (!string.Equals(running.ModelOverride, model, StringComparison.OrdinalIgnoreCase) || _claudeWorkMode != WorkModes.Normalize(_options.Value.WorkMode)))
         {
             await StopClaudeProcessAsync();
         }
@@ -178,6 +180,25 @@ public sealed partial class Conversation
         return true;
     }
 
+    /// <summary>The work mode the running CLI was started with (see <see cref="WorkModes.Instruction"/>).</summary>
+    private string _claudeWorkMode = WorkModes.All;
+
+    /// <summary>
+    /// Switches the project's work mode (saving is the caller's) and says so in the chat. Claude's next message
+    /// restarts the CLI on the same conversation, so the new instructions apply without losing what was said.
+    /// </summary>
+    public void SetWorkMode(string mode)
+    {
+        mode = WorkModes.Normalize(mode);
+        if (mode == WorkModes.Normalize(_options.Value.WorkMode))
+        {
+            return;
+        }
+
+        _options.Value.WorkMode = mode;
+        AddSystem(WorkModes.Announcement(mode));
+    }
+
     private void EnsureClaudeStarted(string? model = null)
     {
         if (_claude is { IsRunning: true })
@@ -191,6 +212,7 @@ public sealed partial class Conversation
             ModelOverride = model,
             ProjectMemory = _options.Value.Mentor.RememberConversations ? _commands.ProjectMemory() : null,
         };
+        _claudeWorkMode = WorkModes.Normalize(_options.Value.WorkMode);
         _sessionCost = 0; // the CLI's total_cost_usd counts from the start of each process
         _claude.EventReceived += evt => OnUi(() => HandleClaudeEvent(evt));
         _claude.Start(previousSession);
@@ -408,7 +430,7 @@ public sealed partial class Conversation
     private RequestRecord TrackedRequest(TokenMeter meter, decimal cost, string? model)
     {
         var (input, cacheWrite, cacheRead, output) = meter.Totals;
-        return new RequestRecord(DateTimeOffset.Now, RequestRecord.Shorten(_turnRequest), string.IsNullOrWhiteSpace(model) ? "predefinito" : model.Trim(),
+        return new RequestRecord(_clock.GetLocalNow(), RequestRecord.Shorten(_turnRequest), string.IsNullOrWhiteSpace(model) ? "predefinito" : model.Trim(),
             cost, Math.Round(Stopwatch.GetElapsedTime(_turnStarted).TotalSeconds, 1), meter.Calls, input, cacheWrite, cacheRead, output, meter.Finish(cost));
     }
 
@@ -416,7 +438,7 @@ public sealed partial class Conversation
     private void CheckBudget()
     {
         var budget = _options.Value.Claude.DailyBudgetUsd;
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = DateOnly.FromDateTime(_clock.GetLocalNow().DateTime);
         if (budget <= 0 || _usage.TodayCost < budget || _budgetWarned == today)
         {
             return;

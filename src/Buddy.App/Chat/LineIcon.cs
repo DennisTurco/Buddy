@@ -94,7 +94,8 @@ public static class Icons
         ["📅"] = "IconCalendar", ["💳"] = "IconCard", ["⚖"] = "IconScale", ["👥"] = "IconUsers", ["📓"] = "IconJournal",
         ["🎙"] = "IconMic", ["🔀"] = "IconPullRequest", ["📁"] = "IconFolder", ["＋"] = "IconPlus", ["📈"] = "IconChart",
         ["⚡"] = "IconBolt", ["🩺"] = "IconPulse", ["🤖"] = "IconBot", ["📸"] = "IconCamera", ["⏸"] = "IconPause",
-        ["🔍"] = "IconSearch", ["📒"] = "IconList", ["🪞"] = "IconProfile",
+        ["🔍"] = "IconSearch", ["📒"] = "IconList", ["🪞"] = "IconProfile", ["🎯"] = "IconTarget", ["⚙"] = "IconGear",
+        ["🔎"] = "IconSearch", ["❓"] = "IconHelp", ["📭"] = "IconInbox", ["🙈"] = "IconEyeOff",
 
         // States on the cards' chips and bands.
         ["❌"] = "IconXCircle", ["⏳"] = "IconHourglass", ["👍"] = "IconThumbUp", ["🔓"] = "IconUnlock", ["⎇"] = "IconBranch",

@@ -483,3 +483,6 @@ $RECYCLE.BIN/
 
 # Prompt test runs (tests/Buddy.Evals): outputs of the models, to compare between runs
 tests/Buddy.Evals/results/
+
+# Coverage collected by CI (dotnet test --collect "XPlat Code Coverage")
+coverage/

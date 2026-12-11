@@ -41,7 +41,7 @@ public sealed partial class MentorService
     private bool IsWorkingInChat =>
         Settings.QuietAfterChatMinutes > 0
         && _conversation.LastWorkActivity is { } last
-        && DateTimeOffset.Now - last < TimeSpan.FromMinutes(Settings.QuietAfterChatMinutes);
+        && _clock.GetLocalNow() - last < TimeSpan.FromMinutes(Settings.QuietAfterChatMinutes);
 
     /// <param name="topic">For a chat: what the user asked to talk about (none: the mentor picks).</param>
     private async Task RunAsync(MentorEvent mentorEvent, string? topic = null)

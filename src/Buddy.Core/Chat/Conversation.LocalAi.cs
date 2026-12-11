@@ -46,7 +46,7 @@ public sealed partial class Conversation
         ShowPending(input, "Leggo il messaggio…");
         PetState = PetState.Route;
         IsRouting = true;
-        _routedAt = DateTimeOffset.Now;
+        _routedAt = _clock.GetLocalNow();
         AnswerStarted ??= _routedAt;
         Notify(nameof(IsAnswering));
         RouteDecision? decision;

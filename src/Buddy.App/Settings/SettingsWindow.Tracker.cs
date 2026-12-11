@@ -21,7 +21,7 @@ public partial class SettingsWindow
         JiraTestResult.Text = "Provo…";
         try
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+            using var http = Buddy.Core.SharedHttp.Create(TimeSpan.FromSeconds(20));
             var issues = await new Buddy.Core.Tracker.JiraClient(http).AssignedAsync(_settings.Jira, token, _settings.JiraProject);
             JiraTestResult.Text = issues.Count == 0
                 ? "✓ Collegato: nessuna card aperta assegnata a te."
@@ -50,7 +50,7 @@ public partial class SettingsWindow
         AzureTestResult.Text = "Provo…";
         try
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+            using var http = Buddy.Core.SharedHttp.Create(TimeSpan.FromSeconds(20));
             var items = await new Buddy.Core.Tracker.AzureDevOpsClient(http, token).AssignedAsync(project);
             AzureTestResult.Text = $"✓ Collegato a {project.Project}: {items.Count} work item aperti assegnati a te"
                                    + (items.Count > 0 ? $" (es. {items[0].Key} · {items[0].Summary})." : ".");

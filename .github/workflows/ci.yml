@@ -28,7 +28,23 @@ jobs:
         run: dotnet build Buddy.sln -c Release
 
       - name: Test
-        run: dotnet test Buddy.sln -c Release --no-build --logger "console;verbosity=normal"
+        run: dotnet test Buddy.sln -c Release --no-build --logger "console;verbosity=normal" --collect:"XPlat Code Coverage" --results-directory coverage
+
+      # Which code the tests reach, as a table in the run's summary (Ubuntu only: one report is enough).
+      - name: Coverage report
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          dotnet tool install -g dotnet-reportgenerator-globaltool
+          reportgenerator -reports:"coverage/**/coverage.cobertura.xml" -targetdir:coverage/report \
+            -reporttypes:"MarkdownSummaryGithub;Html" -assemblyfilters:"+Buddy.Core;+Buddy.App"
+          cat coverage/report/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the coverage report
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/report/
 
       # The prompt test cases are valid and every prompt builds (no model is called).
       - name: Prompt cases

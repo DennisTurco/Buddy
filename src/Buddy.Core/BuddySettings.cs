@@ -36,6 +36,12 @@ public sealed class BuddySettings
     /// </summary>
     public bool GuidedMode { get; set; }
 
+    /// <summary>
+    /// How the current project is looked at (<see cref="WorkModes"/>): "" everything, "strategy" or "execution".
+    /// Switched from the project window; saved with the project.
+    /// </summary>
+    public string WorkMode { get; set; } = WorkModes.All;
+
     /// <summary>The preferred behaviours switched away from the skills' own (key → on), see <see cref="Claude.Behaviors"/>.</summary>
     public Dictionary<string, bool> Behaviors { get; set; } = [];
 

@@ -11,7 +11,7 @@ namespace Buddy.App.Project;
 /// </summary>
 public partial class ProjectWindow
 {
-    private static readonly HttpClient JiraHttp = new() { Timeout = TimeSpan.FromSeconds(30) };
+    private static readonly HttpClient JiraHttp = Buddy.Core.SharedHttp.Create(TimeSpan.FromSeconds(30));
 
     /// <summary>Tests give the trackers instead of reading the settings and the git remote.</summary>
     internal Func<Task<IReadOnlyList<Buddy.Core.Tracker.ITracker>>>? TrackerSource { get; set; }
@@ -168,7 +168,7 @@ public partial class ProjectWindow
         var nextId = BoardEntries.NextId(todoPath is not null && File.Exists(todoPath) ? File.ReadAllText(todoPath) : null, usedIds);
         var knownTags = Tags.Defaults.Select(d => d.Name).Concat(_board.Columns.SelectMany(c => c.Items).SelectMany(i => i.TagList));
 
-        var form = new EntryFormWindow(column.Key, nextId, knownTags) { LocalAi = LocalAi };
+        var form = new EntryFormWindow(column.Key, nextId, knownTags, goals: GoalNames()) { LocalAi = LocalAi };
         if (await (ShowEntryForm?.Invoke(form) ?? form.ShowAndWaitAsync(this)) is not { } entry)
         {
             return;

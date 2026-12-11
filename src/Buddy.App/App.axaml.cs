@@ -421,8 +421,30 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Unexpected errors go to the log instead of closing the app silently: UI-thread exceptions are logged and
-    /// reported in the chat (the app keeps running), background ones are logged.
+    /// The work mode chosen in the project window is kept with the project (its preset, when it has one) and in the
+    /// settings file, so it is there at the next start. A failure to save only loses it at restart.
+    /// </summary>
+    private void SaveWorkMode(BuddySettings settings)
+    {
+        if (settings.Presets.FirstOrDefault(p => p.Name == settings.ActivePreset) is { } preset)
+        {
+            preset.WorkMode = settings.WorkMode;
+        }
+
+        try
+        {
+            SettingsStore.Save(settings);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log?.LogWarning(ex, "Modalità di lavoro non salvata");
+        }
+    }
+
+    /// <summary>
+    /// Unexpected errors go to the log instead of closing the app silently: UI-thread exceptions (async void event
+    /// handlers included, which Avalonia's dispatcher routes here) are logged and reported in the chat, or as a
+    /// notification when the chat is not open (the app keeps running); background ones are logged.
     /// </summary>
     private void HandleCrashes()
     {
@@ -432,6 +454,9 @@ public partial class App : Application
             e.Handled = true;
             var conversation = _host?.Services.GetService<Conversation>();
             conversation?.Entries.Add(new ChatEntry(Speaker.System, $"⚠ Errore imprevisto: {e.Exception.Message}. Dettagli nei log (tray → Apri i log)."));
+            // From the project or settings window the chat is not in sight: say it there too, or the click seems to do nothing.
+            if (_host?.Services.GetService<BubbleWindow>() is not { IsVisible: true } && _project is not { IsChatOpen: true })
+                _tray?.Notify("Qualcosa è andato storto", $"{e.Exception.Message} Dettagli nei log (tray → Apri i log).", success: false);
         };
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
             _log?.LogCritical(e.ExceptionObject as Exception, "Errore fatale, il buddy si chiude");
@@ -484,6 +509,11 @@ public partial class App : Application
         };
         _project.Usage = services.GetRequiredService<Buddy.Core.Chat.FeatureUsage>();
         _project.FeatureUsed = key => _project?.Usage?.Record(key, DateOnly.FromDateTime(DateTime.Now));
+        _project.WorkModeChanged = mode =>
+        {
+            services.GetRequiredService<Conversation>().SetWorkMode(mode);
+            SaveWorkMode(services.GetRequiredService<IOptions<BuddySettings>>().Value);
+        };
         _project.TranscriptSource = async (prompt, cancellationToken) =>
         {
             // A call can be an hour long: cleaning it means writing it all again, so it gets more time than the usual 5 minutes.
@@ -542,7 +572,7 @@ public partial class App : Application
     /// <summary>Once at start and then daily: a newer release than this copy is announced in the chat, once per version.</summary>
     private static async Task WatchReleasesAsync(Conversation conversation)
     {
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        using var http = Buddy.Core.SharedHttp.Create(TimeSpan.FromSeconds(15));
         var current = typeof(App).Assembly.GetName().Version ?? new Version(0, 0);
         while (true)
         {

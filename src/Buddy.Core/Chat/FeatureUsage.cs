@@ -136,7 +136,7 @@ public sealed class FeatureUsage
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            File.WriteAllText(_path, JsonSerializer.Serialize(_counts, Json));
+            Vault.VaultWriter.WriteAtomic(_path, JsonSerializer.Serialize(_counts, Json));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -186,6 +186,7 @@ public static class FeatureCatalog
         new("uso", "💰 Costo di Claude", "`/uso` mostra la spesa di oggi e i limiti del piano.", ["/uso"], "/uso"),
         new("salute", "🩺 Salute del buddy", "`/salute` controlla Ollama, Claude, vault, repository e dove stanno le note private.", ["/salute"], "/salute"),
         new("commit", "✍ Messaggio di commit", "`/commit` scrive il messaggio dalle modifiche e avvisa dei file da non committare.", ["/commit"], "/commit"),
+        new("strategia", "🧭 Modalità strategia", "In alto nella finestra del progetto, «🧭 Strategia» mostra obiettivi, decisioni, persone e punti aperti e fa ragionare Claude su priorità e rischi; «⚙ Operativa» il flusso dei task.", ["mode:strategy", "mode:execution"]),
         new("ctrlk", "🔎 Ctrl+K nella bacheca", "Nella finestra del progetto Ctrl+K trova note, task, pagine, conversazioni e comandi.", ["page:palette"]),
         new("grafo", "🕸 Grafo delle note", "Nella finestra del progetto, la pagina Grafo mostra le note e i loro collegamenti.", ["page:graph"], Advanced: true),
         new("settimana", "📅 La settimana", "Nella finestra del progetto, Settimana mette insieme commit, task, decisioni e persone sentite giorno per giorno.", ["page:week"], Advanced: true),
