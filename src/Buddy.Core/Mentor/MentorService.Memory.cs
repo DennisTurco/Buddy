@@ -33,15 +33,25 @@ public sealed partial class MentorService
     private void RegisterMemoryCommands()
     {
         var commands = _conversation.Commands;
-        commands.Add(new ChatCommand("/ricorda", "cosa vale la pena ricordare di questa conversazione: decisioni, contesto, idee, punti aperti, termini, cose imparate", Group: CommandGroup.Mentor),
-            _ => RememberAsync(_conversation.ConversationId, _conversation.Entries.ToList(), manual: true));
+        commands.Add(new ChatCommand("/ricorda", "cosa vale la pena ricordare di questa conversazione; «controlla»: cerca nel vault fatti vecchi o in contraddizione",
+                "[controlla]", CommandGroup.Mentor),
+            call =>
+            {
+                if (call.Rest.Trim().Equals("controlla", StringComparison.OrdinalIgnoreCase))
+                {
+                    _usage.Record("/controlla-fatti", DateOnly.FromDateTime(Now));
+                    return CheckFactsAsync();
+                }
+
+                return RememberAsync(_conversation.ConversationId, _conversation.Entries.ToList(), manual: true);
+            });
         commands.Add(new ChatCommand("/ricorda-salva", "salva quanto proposto da /ricorda", "codice n|tutte", CommandGroup.Mentor, Hidden: true), call =>
         {
             SaveMemory(call.Rest);
             return Task.CompletedTask;
         });
         commands.Add(new ChatCommand("/controlla-fatti", "cerca nel vault contraddizioni e fatti vecchi da riconfermare (Persone, Decisioni, Glossario, Appreso)",
-            Group: CommandGroup.Mentor), _ => CheckFactsAsync());
+            Group: CommandGroup.Mentor, Hidden: true), _ => CheckFactsAsync());
         commands.Add(new ChatCommand("/fatto", "conferma, correggi o togli un fatto segnalato da /controlla-fatti", "codice n conferma|correggi|togli",
             CommandGroup.Mentor, Hidden: true), call =>
         {
@@ -398,7 +408,7 @@ public sealed partial class MentorService
         if (parts.Length < 3 || !_pendingFacts.TryGetValue(parts[0], out var problems)
             || !int.TryParse(parts[1], out var n) || n < 1 || n > problems.Count || problems[n - 1] is not { } problem)
         {
-            _conversation.PostMentor("Questa proposta non c'è più: rifai il controllo con `/controlla-fatti`.");
+            _conversation.PostMentor("Questa proposta non c'è più: rifai il controllo con `/ricorda controlla`.");
             return;
         }
 

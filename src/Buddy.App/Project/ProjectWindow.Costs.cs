@@ -23,6 +23,18 @@ public partial class ProjectWindow
                               + $"**questo mese** {Sum(d => d.Year == today.Year && d.Month == today.Month).ToString("0.00", Italian)} $")
                 .AppendLine();
 
+            // The plan's limits (they were on the side bar's card): what is left and when it starts again.
+            var limits = usage.Limits.Select(LimitView.From).ToList();
+            if (limits.Count > 0)
+            {
+                header.AppendLine("**Limiti del piano** " + string.Join(" · ", limits.Select(l => $"{l.Label} {l.PercentText}" + (l.Reset.Length > 0 ? $" ({l.Reset})" : ""))))
+                    .AppendLine();
+            }
+            else if (usage.LimitsProblem is { } problem)
+            {
+                header.AppendLine($"*Limiti del piano: {problem}*").AppendLine();
+            }
+
             AppendTokenSplit(header, usage, today, monday, filter);
             header.AppendLine().AppendLine("*Lo storico per giorno e per modello parte da quando il Buddy ha iniziato a registrarlo.*");
         }

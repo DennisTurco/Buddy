@@ -60,7 +60,11 @@ public static class Flow
     /// <summary>Buttons on a whole column (no task id).</summary>
     public static IReadOnlyList<FlowAction> ColumnActions(string key, IReadOnlySet<string> skills) => Filter(skills, key switch
     {
-        "appunti" => [new FlowAction("🗂 Smista", "smista", "/smista", "Claude porta ogni appunto in To-Do, Da valutare o In attesa")],
+        "appunti" =>
+        [
+            new FlowAction("👁 Anteprima", "", "/suggerisci", "Il modello locale propone dove va ogni appunto, senza spostare niente (gratis)"),
+            new FlowAction("🗂 Smista", "smista", "/smista", "Claude porta ogni appunto in To-Do, Da valutare o In attesa"),
+        ],
         "valutare" => [new FlowAction("🤔 Valuta", "valuta", "/valuta", "Claude te le propone una alla volta: approva, rimanda o rifiuta")],
         _ => [],
     });
@@ -104,7 +108,7 @@ public static class Flow
     });
 
     private static List<FlowAction> Filter(IReadOnlySet<string> skills, FlowAction[] actions) =>
-        actions.Where(a => skills.Contains(a.Skill)).ToList();
+        actions.Where(a => a.Skill.Length == 0 || skills.Contains(a.Skill)).ToList(); // no skill: the buddy's own command
 }
 
 /// <param name="Command">Sent to Claude: {id} is the task id, {input} the answer to <paramref name="Ask"/>.</param>

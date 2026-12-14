@@ -22,6 +22,7 @@ public partial class ProjectWindow
 
         _selected = card;
         card.IsSelected = true;
+        ClosePageDetail();
         Detail.DataContext = card;
         Detail.IsVisible = true;
 
@@ -40,6 +41,10 @@ public partial class ProjectWindow
         ClaudeActionsPanel.IsVisible = actions.Count > 0;
         _ = LoadTimelineAsync(card);
         LoadSheet(card);
+        ShowQuickEdits(card);
+        var linked = Linked(card);
+        LinkedList.ItemsSource = linked;
+        LinkedPanel.IsVisible = linked.Count > 0;
 
         // Tag picker: the common tags plus any already used in the vault; the item's own is highlighted.
         var used = (_board?.Columns ?? []).SelectMany(c => c.Items).SelectMany(i => i.TagList);
@@ -55,6 +60,201 @@ public partial class ProjectWindow
         CardManualTestsButton.IsVisible = manual is not null;
         CardManualTestsButton.Content = manual is null ? null : (object)Icons.Label($"🧪 Test manuali {manual.Doc.Done}/{manual.Doc.Total}");
         _ = UpdateIssueButtonAsync(card);
+    }
+
+    // ---- Quick edits: priority, title, Fatto quando ---------------------------------------------------------
+
+    /// <summary>The mark of a line of "Fatto quando" already done.</summary>
+    private const string DoneMark = "✓ ";
+
+    private bool QuickEditable(CardView card) => card.Item.Raw.Length > 0 && BoardEdits.Editable.Contains(card.Column.Key);
+
+    private void ShowQuickEdits(CardView card)
+    {
+        CardNoteBox.IsVisible = card.Item.Raw.Length > 0 && !card.IsClosed;
+        CardNoteBox.Text = "";
+        var task = card.Item.Id is not null && !card.IsClosed && card.Column.Key is not "appunti";
+        CardAfterButton.IsVisible = task;
+        CardSubtaskButton.IsVisible = task && card.Item.Parent is null;
+        CardDuplicateButton.IsVisible = card.Item.Id is not null && card.Column.Key is not "appunti";
+        CardTimerButton.IsVisible = task;
+        CardTimerButton.Content = Buddy.App.Chat.Icons.Label(card.TimerStarted is { } started
+            ? $"⏹ Ferma timer ({WorkTimer.Format(DateTime.Now - started)})"
+            : "⏱ Avvia timer");
+        var editable = QuickEditable(card);
+        var entry = editable ? BoardEdits.ToEntry(card.Item, card.Column.Key) : null;
+        var hasPriority = editable && BoardEdits.FormKind(card.Column.Key) == "todo";
+        QuickPriority.IsVisible = hasPriority;
+        PriorityPicks.ItemsSource = hasPriority
+            ? BoardEntries.Priorities.Select(p => new TagOption(p, Avalonia.Media.Brushes.Transparent, p == entry!.Priority)).ToList()
+            : [];
+
+        var steps = Steps(entry?.DoneWhen ?? "");
+        DoneWhenList.ItemsSource = steps;
+        DoneWhenPanel.IsVisible = steps.Count >= 2;
+        DoneWhenTitle.Text = $"FATTO QUANDO · {steps.Count(s => s.Done)}/{steps.Count}";
+    }
+
+    /// <summary>The lines of "Fatto quando", without their list marks; done when written with "✓ ".</summary>
+    private static List<DoneWhenStep> Steps(string doneWhen) =>
+        doneWhen.Replace("\r\n", "\n").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select((line, i) =>
+            {
+                var text = line.TrimStart('-', '*', ' ');
+                var done = text.StartsWith(DoneMark, StringComparison.Ordinal);
+                return new DoneWhenStep(i, done ? text[DoneMark.Length..] : text, done);
+            }).ToList();
+
+    /// <summary>A change to the selected card through its form's fields, written like "✏ Modifica" does.</summary>
+    private Task ChangeSelectedAsync(Func<NewEntry, NewEntry> change, string what) =>
+        _selected is { } card ? ChangeCardAsync(card, change, what) : Task.CompletedTask;
+
+    /// <summary>A change to a card through its form's fields (Annulla offered).</summary>
+    private async Task ChangeCardAsync(CardView card, Func<NewEntry, NewEntry> change, string what)
+    {
+        if (!QuickEditable(card))
+        {
+            return;
+        }
+
+        var before = BoardEdits.ToEntry(card.Item, card.Column.Key);
+        await ReplaceCardAsync(card, BoardEdits.Apply(card.Item, card.Column.Key, before, change(before)), $"{card.Id ?? "Voce"}: {what}");
+    }
+
+    private async void OnQuickPriorityClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { Tag: string priority })
+        {
+            await ChangeSelectedAsync(entry => entry with { Priority = entry.Priority == priority ? "" : priority }, "priorità " + priority);
+        }
+    }
+
+    private async void OnDetailTitleDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (_selected is not { } card || !QuickEditable(card))
+        {
+            return;
+        }
+
+        if (await Settings.Dialogs.AskAsync(this, "Rinomina", "Nuovo titolo della voce:", card.Item.Title) is { } title && title != card.Item.Title)
+        {
+            await ChangeSelectedAsync(entry => entry with { Title = title }, "rinominata");
+        }
+    }
+
+    private async void OnDoneWhenToggle(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Control { Tag: int index })
+        {
+            return;
+        }
+
+        await ChangeSelectedAsync(entry =>
+        {
+            var lines = entry.DoneWhen.Replace("\r\n", "\n").Split('\n').Where(l => l.Trim().Length > 0).ToList();
+            if (index >= lines.Count)
+            {
+                return entry;
+            }
+
+            // Keep the line's list mark ("- "), add or take away the ✓ after it.
+            var line = lines[index];
+            var indent = line.Length - line.TrimStart('-', '*', ' ').Length;
+            var body = line[indent..];
+            lines[index] = line[..indent] + (body.StartsWith(DoneMark, StringComparison.Ordinal) ? body[DoneMark.Length..] : DoneMark + body);
+            return entry with { DoneWhen = string.Join('\n', lines) };
+        }, "Fatto quando aggiornato");
+    }
+
+    /// <summary>↑/↓ with the panel open: the card above or below in the same list, without going back to the board.</summary>
+    internal void SelectNeighbour(int step)
+    {
+        if (_selected is not { } card)
+        {
+            return;
+        }
+
+        var siblings = (card.Column.Key switch
+        {
+            "fatti" => DoneList.ItemsSource as IEnumerable<CardView>,
+            "rifiutati" => RejectedList.ItemsSource as IEnumerable<CardView>,
+            _ => (BoardColumns.ItemsSource as IEnumerable<ColumnView>)?.FirstOrDefault(c => c.Cards.Contains(card))?.Cards,
+        })?.ToList() ?? [];
+        var at = siblings.IndexOf(card);
+        if (at >= 0 && at + step >= 0 && at + step < siblings.Count)
+        {
+            Select(siblings[at + step]);
+        }
+    }
+
+    /// <summary>
+    /// "Collegati" in the card's panel: its goal and the person it depends on, then the decisions, calls and
+    /// commitments (of the project and the company) that name its ID; one line each, a click opens it.
+    /// </summary>
+    private List<AttentionRow> Linked(CardView card)
+    {
+        var rows = new List<AttentionRow>();
+        var accent = Flow.Accent(card.Column.Key);
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        static string Day(DateOnly day) => day.ToString("d MMM", Cultures.Italian);
+        if (card.Item.Field(Goals.CardField) is { Length: > 0 } goal)
+        {
+            rows.Add(new AttentionRow(null, "Obiettivo: " + goal, "", "view:goals", accent));
+        }
+
+        if (card.Item.Field(People.CardField) is { Length: > 0 } who)
+        {
+            var person = People.Find(LoadPeople().All, who);
+            rows.Add(new AttentionRow(null, "Persona: " + (person?.Name ?? who), person?.LastContactLabel(today) ?? "non è in Persone", "view:people", accent));
+        }
+
+        if (card.Item.Parent is { } parentId && _cards.FirstOrDefault(c => string.Equals(c.Id, parentId, StringComparison.OrdinalIgnoreCase)) is { } parent)
+        {
+            rows.Add(new AttentionRow(parent.Id, "Parte di: " + parent.Title, parent.Column.Title, "task:" + parent.Id, parent.Accent) { Preview = CardPreview(parent) });
+        }
+
+        if (card.Id is not { } id)
+        {
+            return rows;
+        }
+
+        // Its subtasks, open first.
+        foreach (var child in _cards.Where(c => c.Item.Parent is { } p && string.Equals(p, id, StringComparison.OrdinalIgnoreCase)).OrderBy(c => c.IsClosed))
+        {
+            rows.Add(new AttentionRow(child.Id, (child.IsClosed ? "✓ " : "") + "Sottotask: " + child.Title, child.Column.Title,
+                child.Id is { } childId ? "task:" + childId : "view:board", child.Accent) { Preview = CardPreview(child) });
+        }
+
+        try
+        {
+            foreach (var d in new[] { NoteTitled(Decisions.Note), SharedNoteTitled(Decisions.Note) }.OfType<VaultNote>()
+                         .SelectMany(n => Decisions.Parse(n.Content, _settings.TaskIdPattern)).Where(d => d.TaskId == id))
+            {
+                rows.Add(new AttentionRow(null, "Decisione: " + PlainTitle(d.What, 90), d.Date is { } day ? Day(day) : "", "view:decisions", accent));
+            }
+
+            foreach (var c in CallTranscripts.WithShared(_vault, _settings)
+                         .Where(c => c.Task == id || c.Content.Contains(id, StringComparison.Ordinal)).Take(5))
+            {
+                rows.Add(new AttentionRow(null, "Call: " + c.Title, c.Date == DateOnly.MinValue ? "" : Day(c.Date),
+                    CallTranscripts.IsShared(c.RelativePath) ? "view:calls" : "note:" + c.RelativePath, accent));
+            }
+
+            foreach (var e in Said.Company(_vault, _settings)
+                         .Where(e => e.Text.Contains(id, StringComparison.Ordinal) || e.Topic?.Contains(id, StringComparison.Ordinal) == true).Take(6))
+            {
+                var open = e.IsOpenCommitment;
+                rows.Add(new AttentionRow(null, $"{(open ? "Impegno" : "Registro")}: {e.Who}: {PlainTitle(e.Text, 80)}",
+                    open ? e.Due is { } due ? "entro " + Day(due) : "aperto" : e.Done ? "fatto" : Day(e.Date),
+                    open ? "view:commitments" : "view:registry", accent, open && e.IsLate(today)));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A note that cannot be read: the rest of the panel still shows.
+        }
+
+        return rows;
     }
 
     // ---- Card → GitHub issue ----------------------------------------------------------------------------------
@@ -184,7 +384,7 @@ public partial class ProjectWindow
         }
     }
 
-    private void CloseDetail()
+    internal void CloseDetail()
     {
         if (_selected is { } selected)
         {
@@ -203,6 +403,13 @@ public partial class ProjectWindow
 
     private void OnCardPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
+        if (e.InitialPressMouseButton == MouseButton.Left && sender is Control { DataContext: CardView ctrlCard }
+            && e.KeyModifiers.HasFlag(KeyModifiers.Control) && ctrlCard.Item.Raw.Length > 0)
+        {
+            ToggleMark(ctrlCard);
+            return;
+        }
+
         if (e.InitialPressMouseButton == MouseButton.Left && sender is Control { DataContext: CardView card } && !_editingCard && !SheetDirty)
         {
             if (card == _selected)
@@ -302,7 +509,10 @@ public partial class ProjectWindow
         var before = BoardEdits.ToEntry(card.Item, card.Column.Key);
         var knownTags = Tags.Defaults.Select(d => d.Name).Concat(_board.Columns.SelectMany(c => c.Items).SelectMany(i => i.TagList));
         var form = new EntryFormWindow(BoardEdits.FormKind(card.Column.Key), card.Id ?? "", knownTags, before,
-            canWait: card.Column.Key is "todo" or "attesa" or "corso", goals: GoalNames()) { LocalAi = LocalAi };
+            canWait: card.Column.Key is "todo" or "attesa" or "corso", goals: GoalNames())
+        {
+            LocalAi = LocalAi, People = PeopleNames(), NoteTitles = NoteTitles(), Types = CardTypes(), Deadline = card.Item.Deadline,
+        };
         if (await (ShowEntryForm?.Invoke(form) ?? form.ShowAndWaitAsync(this)) is not { } after)
         {
             if (form.RawRequested)
@@ -314,10 +524,12 @@ public partial class ProjectWindow
         }
 
         var text = BoardEdits.Apply(card.Item, card.Column.Key, before, after);
-        if (text != card.Item.Raw && await WriteAsync(() => VaultWriter.ReplaceBlock(FullPath(card.Column.NotePath), card.Item.Raw, text)))
+        if (form.Deadline != card.Item.Deadline)
         {
-            AfterEdit();
+            text = ItemFields.Set(text, "scadenza", form.Deadline?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
         }
+
+        await ReplaceCardAsync(card, text, $"{card.Id ?? "Voce"}: modificata");
     }
 
     private void OnCancelCardClick(object? sender, RoutedEventArgs e) => _ = CancelCardEditAsync();
@@ -416,7 +628,12 @@ public partial class ProjectWindow
         try
         {
             var board = _board;
-            var events = await Task.Run(() => TaskTimeline.BuildAsync(id, board, _vault, _repo, _settings.Mentor.JournalPath, _settings.ProjectPath));
+            var built = await Task.Run(() => TaskTimeline.BuildAsync(id, board, _vault, _repo, _settings.Mentor.JournalPath, _settings.ProjectPath));
+            // The columns it went through while Buddy was watching (after the first one: from there on it moved).
+            var moves = CardActivity.Moves(id).Skip(1).Select(step => board.Columns.FirstOrDefault(c => c.Key == step.Column) is { } column
+                ? new TimelineEvent(step.Day, column.Icon, "Spostato in " + column.Title)
+                : new TimelineEvent(step.Day, step.Column == "corso" ? "▶" : "⏸", step.Column == "corso" ? "Iniziato" : "Messo in attesa"));
+            var events = built.Concat(moves).Distinct().OrderBy(e => e.Date).ToList();
             if (_selected == card)
             {
                 TimelineList.ItemsSource = events;
@@ -429,6 +646,35 @@ public partial class ProjectWindow
         catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             // No timeline: the rest of the panel is still useful.
+        }
+    }
+
+    /// <summary>Enter in "Aggiungi una nota…": a nested, dated line at the end of the card (Annulla takes it back).</summary>
+    private async void OnCardNoteKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            CardNoteBox.Text = "";
+            Detail.Focus();
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key != Key.Enter || _selected is not { } card)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        var text = (CardNoteBox.Text ?? "").Trim();
+        if (text.Length == 0)
+        {
+            return;
+        }
+
+        if (await ReplaceCardAsync(card, CardNotes.Add(card.Item.Raw, text, DateOnly.FromDateTime(DateTime.Today)), $"{card.Id ?? "Voce"}: nota aggiunta"))
+        {
+            CardNoteBox.Text = "";
         }
     }
 }

@@ -4,7 +4,9 @@ using System.Text.RegularExpressions;
 namespace Buddy.Core.Vault;
 
 /// <summary>A term of the Glossario note: "- **Termine** (alias) — significato · [[Nota]]".</summary>
-public sealed record GlossaryTerm(string Term, string Meaning, IReadOnlyList<string> Links);
+/// <param name="Raw">The line as written, to replace it when the term is edited.</param>
+/// <param name="Written">The meaning as written, with its [[links]]: what the edit form starts from.</param>
+public sealed record GlossaryTerm(string Term, string Meaning, IReadOnlyList<string> Links, string Raw = "", string Written = "");
 
 public static partial class Glossary
 {
@@ -19,7 +21,7 @@ public static partial class Glossary
             var meaning = match.Groups["meaning"].Value.Trim();
             var links = WikiLink().Matches(meaning).Select(l => Path.GetFileName(l.Groups[1].Value.Replace('\\', '/'))).ToList();
             meaning = WikiLink().Replace(meaning, "").Trim().TrimEnd('·').Trim();
-            terms.Add(new GlossaryTerm(match.Groups["term"].Value.Trim(), meaning, links));
+            terms.Add(new GlossaryTerm(match.Groups["term"].Value.Trim(), meaning, links, match.Value.Trim(), match.Groups["meaning"].Value.Trim()));
         }
 
         return terms.OrderBy(t => t.Term, StringComparer.CurrentCultureIgnoreCase).ToList();

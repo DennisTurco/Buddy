@@ -7,7 +7,7 @@ using Buddy.App.Chat;
 namespace Buddy.App.Project;
 
 /// <summary>
-/// The window's frame around the pages: the project switcher and Claude's usage in the header, the side bar and the
+/// The window's frame around the pages: the project switcher in the header, the side bar and the
 /// notes list that fold away, and the side bar's "⋯" menu (vault folder, reread, report a bug, ask for a feature, donate).
 /// </summary>
 public partial class ProjectWindow
@@ -35,50 +35,6 @@ public partial class ProjectWindow
         var create = new MenuItem { Header = "＋ Nuovo progetto…" };
         create.Click += (_, _) => PresetRequested?.Invoke(null);
         _projectMenu.Items.Add(create);
-    }
-
-    private void OnUsageChanged() => Dispatcher.UIThread.Post(ShowUsage);
-
-    /// <summary>Redraws the usage card (snapshots, after changing the folded state from outside).</summary>
-    internal void RefreshUsage() => ShowUsage();
-
-    private void ShowUsage()
-    {
-        UsageCard.IsVisible = _usage is not null;
-        if (_usage is not { } usage)
-        {
-            return;
-        }
-
-        var today = usage.Day == DateOnly.FromDateTime(DateTime.Today);
-        UsageCost.Text = $"{(today ? usage.TodayCost : 0).ToString("0.00", Italian)} $";
-        UsageTurns.Text = today && usage.TodayTurns > 0 ? $"{usage.TodayTurns} turni" : "";
-        ToolTip.SetTip(UsageCard, usage.Describe().Replace("**", ""));
-        var limits = usage.Limits.Select(LimitView.From).ToList();
-        UsageLimits.ItemsSource = limits;
-
-        // Why they are missing or old: no login, too many requests… ("not read yet" only before the first answer).
-        UsageNoLimits.Text = usage.LimitsProblem is { } problem
-            ? problem + (limits.Count > 0 && usage.LimitsReadAt is { } read ? $" Dati delle {read.ToLocalTime():H:mm}." : "")
-            : "Limiti non ancora letti.";
-        UsageNoLimits.IsVisible = limits.Count == 0 || usage.LimitsProblem is not null;
-
-        // Folded: one line with today's cost and the 5-hour share, instead of the whole card.
-        var folded = SettingsStore.UsageFolded;
-        UsageDetails.IsVisible = !folded;
-        UsageTurns.IsVisible = !folded;
-        UsageChevron.Text = folded ? "▸" : "▾";
-        var fiveHours = usage.Limits.FirstOrDefault(l => l.Type == "five_hour");
-        UsageTitle.Text = folded
-            ? $"💳 {UsageCost.Text}" + (fiveHours is null ? "" : $" · 5 ore {fiveHours.PercentText}")
-            : "💳 Claude oggi";
-    }
-
-    private void OnUsageHeaderPressed(object? sender, Avalonia.Input.PointerPressedEventArgs e)
-    {
-        SettingsStore.UsageFolded = !SettingsStore.UsageFolded;
-        ShowUsage();
-        e.Handled = true;
     }
 
     // ---- Collapsible side bar and notes list ------------------------------------------------------------------

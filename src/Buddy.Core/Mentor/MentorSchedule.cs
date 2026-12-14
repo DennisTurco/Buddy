@@ -73,6 +73,9 @@ public sealed class MentorState
     /// <summary>Card reminders already brought back, by item (its id or first line) and the day of the reminder.</summary>
     public Dictionary<string, DateOnly> Reminded { get; set; } = [];
 
+    /// <summary>Day the deadlines and the unblocked tasks were last brought up: once a day.</summary>
+    public DateOnly? DeadlinesNudgedOn { get; set; }
+
     /// <summary>Day the cards waiting on someone ([chi:: …]) were last brought up: once a day.</summary>
     public DateOnly? PeopleNudgedOn { get; set; }
 

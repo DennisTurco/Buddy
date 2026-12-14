@@ -134,8 +134,50 @@ public static partial class BoardMoves
 /// </summary>
 public sealed class MoveUndo(string item, string column, IReadOnlyList<(string Path, byte[]? Before, byte[]? After)> notes)
 {
+    private readonly IReadOnlyList<(string Path, byte[]? Before, byte[]? After)> _notes = notes;
+
+    private string? _message;
+
     /// <summary>"T-026 → Da fare", for the message that offers the undo.</summary>
     public string Description => $"{item} → {column}";
+
+    /// <summary>What the undo offer says: "Spostata: T-026 → Da fare", or the change made ("T-026: priorità P1").</summary>
+    public string Message => _message ?? $"Spostata: {Description}";
+
+    /// <summary>
+    /// Any change to one note made undoable the same way as a move: the note before and after <paramref name="write"/>,
+    /// put back only if nothing touched it since. <paramref name="message"/> is what the offer says.
+    /// </summary>
+    public static MoveUndo Edit(string path, string message, Action write)
+    {
+        var before = File.Exists(path) ? File.ReadAllBytes(path) : null;
+        write();
+        var after = File.Exists(path) ? File.ReadAllBytes(path) : null;
+        return new MoveUndo("", "", [(path, before, after)]) { _message = message };
+    }
+
+    /// <summary>
+    /// Several changes taken back as one (cards changed together): each note goes back to how it was before the first,
+    /// and is checked against how it was after the last.
+    /// </summary>
+    public static MoveUndo Combine(string message, IEnumerable<MoveUndo> undos)
+    {
+        var merged = new List<(string Path, byte[]? Before, byte[]? After)>();
+        foreach (var note in undos.SelectMany(u => u._notes))
+        {
+            var at = merged.FindIndex(n => string.Equals(n.Path, note.Path, StringComparison.Ordinal));
+            if (at < 0)
+            {
+                merged.Add(note);
+            }
+            else
+            {
+                merged[at] = (note.Path, merged[at].Before, note.After);
+            }
+        }
+
+        return new MoveUndo("", "", merged) { _message = message };
+    }
 
     /// <summary>Puts the notes back; returns null when done, or why it was not.</summary>
     public string? Undo()

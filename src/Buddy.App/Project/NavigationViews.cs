@@ -6,14 +6,41 @@ using Buddy.Core.Vault;
 
 namespace Buddy.App.Project;
 
-/// <summary>A number on the overview: click to go to its view.</summary>
-public sealed record TileView(string Key, string Label, string Value, string Sub, IBrush Accent, string Target)
+/// <summary>
+/// One line of the Panoramica: a task, a commitment, a checklist… with what makes it urgent on the right. A click
+/// opens <see cref="Target"/>: "task:ID" (the card on the board) or "view:key" (a page).
+/// </summary>
+public sealed record AttentionRow(string? Id, string Title, string Meta, string Target, IBrush Accent, bool IsLate = false)
 {
-    public bool HasSub => Sub.Length > 0;
+    public bool HasId => Id is not null;
+
+    /// <summary>A button on the line that settles it from here (✓ Fatto, +7 giorni, Sentita); null: none.</summary>
+    public string? Quick { get; init; }
+
+    /// <summary>What the button does: "said:" + entry key, "review:" + card, "heard:" + person.</summary>
+    public string QuickKey { get; init; } = "";
+
+    public string? QuickTip { get; init; }
+
+    public bool HasQuick => Quick is not null;
+
+    /// <summary>A task's card in a few lines (column, priority, deadline, Fatto quando), shown on hover; else the title.</summary>
+    public string? Preview { get; init; }
+
+    public string Tip => Preview ?? Title;
 }
 
-/// <summary>An item that needs a look now, with why.</summary>
-public sealed record AttentionView(CardView Card, string Reason);
+/// <summary>A reason to look at something today, with its first lines; "+ altri N" opens <see cref="MoreTarget"/>.</summary>
+public sealed record AttentionGroup(string Title, IBrush Accent, IReadOnlyList<AttentionRow> Rows, int Total, string MoreTarget)
+{
+    public const int Shown = 5;
+
+    public string CountText => Total.ToString(CultureInfo.InvariantCulture);
+
+    public bool HasMore => Total > Rows.Count;
+
+    public string MoreText => $"+ altr{(Total - Rows.Count == 1 ? "o" : "i")} {Total - Rows.Count}";
+}
 
 /// <summary>One folder in the graph legend, with its colour.</summary>
 public sealed record GraphLegendItem(string Folder, Avalonia.Media.IBrush Color);

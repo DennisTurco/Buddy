@@ -112,7 +112,7 @@ public partial class ProjectWindow
         var body = new StringBuilder();
         if (!loose && p.Goal.Description.Length > 0)
         {
-            body.Append('_').Append(p.Goal.Description).Append("_\n\n");
+            body.Append(p.Goal.Description).Append("\n\n");
         }
 
         if (p.Goal.Milestones.Length > 0)
@@ -146,19 +146,16 @@ public partial class ProjectWindow
         {
             body.Append($"- … e altri {p.Open.Count - 8}\n");
         }
-        else if (p.Open.Count == 0 && !loose)
+        else if (p.Open.Count == 0 && p.Done.Count > 0 && !loose) // with no task at all the "nessun task" chip says it
         {
-            body.Append(p.Done.Count > 0
-                ? "Niente di aperto: è raggiunto, o manca il prossimo passo?"
-                : ofCompany
-                    ? $"Nessun task ancora, in nessun progetto dell'azienda: collegane uno con [obiettivo:: {p.Goal.Name}]."
-                    : "Nessun task ancora: qual è il primo passo concreto?");
+            body.Append("Niente di aperto: è raggiunto, o manca il prossimo passo?");
         }
 
         return new PageCard(loose ? Goals.NoGoal : p.Goal.Name, loose ? p.Goal.Description : null, chips,
             NoteLinks.ToMarkdown(body.ToString().TrimEnd()), loose ? null : note?.RelativePath,
             loose ? "#A29DB8" : p.Percent >= 70 ? "#5FBF77" : p.Waiting.Any() ? "#FF8A65" : "#F2B544")
         {
+            OpensPanel = true,
             Actions = loose ? [] : [new PageCardAction("🧭 Prossimo passo", "Chiedi a Claude cosa farebbe avanzare questo obiettivo", NextStepRequest(p, ofCompany))],
         };
     }
@@ -197,15 +194,19 @@ public partial class ProjectWindow
     private async Task NewGoalAsync()
     {
         var values = await Settings.Dialogs.FormAsync(this, "Nuovo obiettivo",
-            new Settings.Dialogs.Field("Obiettivo (il risultato, breve: es. «Primi 10 clienti paganti»)", Required: true),
-            new Settings.Dialogs.Field("Perché conta, o come capisci di averlo raggiunto", Multiline: true));
+            new Settings.Dialogs.Field("Obiettivo", Required: true, Hint: "Il risultato, breve: es. «Primi 10 clienti paganti»"),
+            new Settings.Dialogs.Field("Entro il", IsDate: true, Hint: "Facoltativo: dice se è a rischio"),
+            new Settings.Dialogs.Field("Perché conta, o come capisci di averlo raggiunto", Multiline: true, Height: 90, Prepare: SuggestLinks));
         if (values is null)
         {
             return;
         }
 
         var path = NoteTitled(Goals.Note) is { } note ? FullPath(note.RelativePath) : FullPath(Goals.Note + ".md");
-        var line = Goals.Format(values[0].Replace("[", "(").Replace("]", ")"), values[1].ReplaceLineEndings(" "));
+        // The date goes in the text the way GoalDeadlines reads it ("entro il 15/01/2027").
+        var due = DateOnly.TryParse(values[1], System.Globalization.CultureInfo.InvariantCulture, out var day) ? $"entro il {day:dd/MM/yyyy}" : "";
+        var why = string.Join(" — ", new[] { due, values[2].ReplaceLineEndings(" ").Trim() }.Where(t => t.Length > 0));
+        var line = Goals.Format(values[0].Replace("[", "(").Replace("]", ")"), why);
         if (await WriteAsync(() =>
             {
                 var text = File.Exists(path) ? File.ReadAllText(path) : Goals.Template.Replace("\n", Environment.NewLine);

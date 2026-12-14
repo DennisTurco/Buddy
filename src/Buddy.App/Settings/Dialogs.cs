@@ -10,7 +10,8 @@ namespace Buddy.App.Settings;
 public static class Dialogs
 {
     /// <summary>Asks for a line of text; null if cancelled or left empty.</summary>
-    public static async Task<string?> AskAsync(Window? owner, string title, string label, string initial = "")
+    /// <param name="prepare">Runs on the text box once in the window (e.g. suggestions while typing).</param>
+    public static async Task<string?> AskAsync(Window? owner, string title, string label, string initial = "", Action<TextBox>? prepare = null)
     {
         var box = new TextBox { Text = initial, Margin = new Thickness(0, 6, 0, 10) };
         var ok = new Button { Content = "OK", IsDefault = true, Width = 80, Margin = new Thickness(0, 0, 6, 0), HorizontalContentAlignment = HorizontalAlignment.Center };
@@ -23,6 +24,7 @@ public static class Dialogs
         panel.Children.Add(new TextBlock { Text = label });
         panel.Children.Add(box);
         panel.Children.Add(buttons);
+        prepare?.Invoke(box);
 
         var window = FormWindow(title, panel, owner);
         var confirmed = false;
@@ -113,61 +115,106 @@ public static class Dialogs
 
     /// <summary>
     /// One field of <see cref="FormAsync"/>: its label, starting text, and whether it takes several lines. With
-    /// <paramref name="Choices"/> it is a drop-down of those values (plus an empty one: "not set"). <paramref name="Prepare"/>
-    /// runs on the field's text box once created (e.g. to accept pasted images).
+    /// <paramref name="Choices"/> it is a drop-down of those values (plus an empty one: "not set"); with
+    /// <paramref name="IsDate"/> a date picker, whose value is "yyyy-MM-dd" or empty. <paramref name="Hint"/> is the grey
+    /// text shown while the field is empty. Fields with the same <paramref name="Fold"/> go together under that title,
+    /// folded unless one of them is already filled in. <paramref name="Prepare"/> runs on the field's text box once created (e.g.
+    /// to accept pasted images).
     /// </summary>
     public sealed record Field(string Label, string Initial = "", bool Multiline = false, bool Required = false,
-        IReadOnlyList<string>? Choices = null, double Height = 140, Action<TextBox>? Prepare = null);
+        IReadOnlyList<string>? Choices = null, double Height = 140, Action<TextBox>? Prepare = null, string? Hint = null, bool IsDate = false, string? Fold = null);
 
     /// <summary>
-    /// A small form (title, then each field); the values in order, or null if cancelled or a required field is empty.
-    /// Ctrl+Enter confirms from a multi-line field.
+    /// A small form (title, then each field); the values in order, or null if cancelled. A required field left empty
+    /// is said under the form and focused; closing with changes asks first. Ctrl+Enter confirms from any field.
     /// </summary>
     public static async Task<string[]?> FormAsync(Window? owner, string title, params Field[] fields)
     {
-        var controls = fields.Select(Control (f) => f.Choices is { } choices
-            ? new ComboBox
+        var controls = fields.Select(Control (f) => f switch
+        {
+            { IsDate: true } => new CalendarDatePicker
+            {
+                SelectedDate = DateOnly.TryParse(f.Initial, System.Globalization.CultureInfo.InvariantCulture, out var day) ? day.ToDateTime(TimeOnly.MinValue) : null,
+                PlaceholderText = f.Hint ?? "Nessuna data",
+                Margin = new Thickness(0, 4, 0, 10),
+                MinWidth = 200,
+                HorizontalAlignment = HorizontalAlignment.Left,
+            },
+            { Choices: { } choices } => new ComboBox
             {
                 ItemsSource = choices.Prepend("").ToList(),
                 SelectedItem = choices.FirstOrDefault(c => c.Equals(f.Initial, StringComparison.CurrentCultureIgnoreCase)) ?? "",
                 Margin = new Thickness(0, 4, 0, 10),
                 MinWidth = 200,
-            }
-            : new TextBox
+            },
+            _ => new TextBox
             {
                 Text = f.Initial,
+                PlaceholderText = f.Hint,
                 Margin = new Thickness(0, 4, 0, 10),
                 AcceptsReturn = f.Multiline,
                 TextWrapping = f.Multiline ? Avalonia.Media.TextWrapping.Wrap : Avalonia.Media.TextWrapping.NoWrap,
-                Height = f.Multiline ? f.Height : double.NaN,
+                // A long text grows the box instead of hiding in a scroll, up to a point.
+                MinHeight = f.Multiline ? Math.Min(f.Height, 90) : 0,
+                MaxHeight = f.Multiline ? Math.Max(f.Height * 2, 260) : double.PositiveInfinity,
                 VerticalContentAlignment = f.Multiline ? VerticalAlignment.Top : VerticalAlignment.Center,
-            }).ToArray();
-        var boxes = controls.OfType<TextBox>().ToArray();
-        for (var i = 0; i < fields.Length; i++)
-        {
-            if (fields[i].Prepare is { } prepare && controls[i] is TextBox box)
-            {
-                prepare(box);
-            }
-        }
-
+            },
+        }).ToArray();
         string Value(int i) => controls[i] switch
         {
             TextBox box => box.Text?.Trim() ?? "",
             ComboBox combo => combo.SelectedItem as string ?? "",
+            CalendarDatePicker picker => picker.SelectedDate is { } date ? date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : "",
             _ => "",
         };
+        var initial = fields.Select((_, i) => Value(i)).ToArray();
+        bool Changed() => fields.Select((_, i) => Value(i)).Where((v, i) => v != initial[i]).Any();
+
         var ok = new Button { Content = "OK", IsDefault = true, Width = 80, Margin = new Thickness(0, 0, 6, 0), HorizontalContentAlignment = HorizontalAlignment.Center };
         var cancel = new Button { Content = "Annulla", IsCancel = true, Width = 80, HorizontalContentAlignment = HorizontalAlignment.Center };
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        buttons.Children.Add(ok);
-        buttons.Children.Add(cancel);
+        var keys = new TextBlock { Text = "Ctrl+Invio per confermare", Classes = { "hint" }, VerticalAlignment = VerticalAlignment.Center };
+        var right = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        right.Children.Add(ok);
+        right.Children.Add(cancel);
+        var buttons = new DockPanel();
+        DockPanel.SetDock(right, Dock.Right);
+        buttons.Children.Add(right);
+        buttons.Children.Add(keys);
 
+        var error = new TextBlock { Foreground = Avalonia.Media.Brushes.IndianRed, TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false, Margin = new Thickness(0, 0, 0, 6) };
         var panel = new StackPanel { Margin = new Thickness(14), Width = 460 };
+        var folds = new Dictionary<string, StackPanel>();
         for (var i = 0; i < fields.Length; i++)
         {
-            panel.Children.Add(new TextBlock { Text = fields[i].Label + (fields[i].Required ? " *" : "") });
-            panel.Children.Add(controls[i]);
+            var into = panel;
+            if (fields[i].Fold is { } fold)
+            {
+                if (!folds.TryGetValue(fold, out var inner))
+                {
+                    inner = folds[fold] = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
+                    var expander = new Expander
+                    {
+                        Header = fold, Content = inner, HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 4, 0, 10),
+                        IsExpanded = fields.Any(f => f.Fold == fold && f.Initial.Trim().Length > 0),
+                    };
+                    Blend(expander);
+                    panel.Children.Add(expander);
+                }
+
+                into = inner;
+            }
+
+            into.Children.Add(new TextBlock { Text = fields[i].Label + (fields[i].Required ? " *" : ""), FontWeight = Avalonia.Media.FontWeight.SemiBold });
+            into.Children.Add(controls[i]);
+        }
+
+        panel.Children.Add(error);
+        for (var i = 0; i < fields.Length; i++)
+        {
+            if (fields[i].Prepare is { } prepare && controls[i] is TextBox box)
+            {
+                prepare(box); // once in the panel: a helper may put something next to it (suggestions)
+            }
         }
 
         // A long form (e.g. a person's card) scrolls instead of growing past the screen; the buttons stay visible.
@@ -179,32 +226,77 @@ public static class Dialogs
         var window = FormWindow(title, form, owner);
         window.Width = 500;
         var confirmed = false;
+        var leaving = false;
         void Confirm()
         {
-            if (fields.Select((f, i) => !f.Required || Value(i).Length > 0).All(ok => ok))
+            if (Enumerable.Range(0, fields.Length).FirstOrDefault(i => fields[i].Required && Value(i).Length == 0, -1) is var missing and >= 0)
             {
-                confirmed = true;
+                error.Text = $"Manca «{fields[missing].Label}».";
+                error.IsVisible = true;
+                controls[missing].Focus();
+                return;
+            }
+
+            confirmed = true;
+            window.Close();
+        }
+
+        // Closing with something typed (Esc, Annulla, the window's ✕): asked first, so a slip does not lose it.
+        window.Closing += async (_, e) =>
+        {
+            if (confirmed || leaving || !Changed())
+            {
+                return;
+            }
+
+            e.Cancel = true;
+            if (await ConfirmAsync(window, "Chiudere senza salvare? Quello che hai scritto si perde.", "Chiudi senza salvare"))
+            {
+                leaving = true;
                 window.Close();
             }
-        }
+        };
 
         ok.Click += (_, _) => Confirm();
         cancel.Click += (_, _) => window.Close();
-        foreach (var box in boxes.Where(b => b.AcceptsReturn))
+        window.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
-            box.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+            if (e.Key == Key.Enter && e.KeyModifiers.HasFlag(KeyModifiers.Control))
             {
-                if (e.Key == Key.Enter && e.KeyModifiers.HasFlag(KeyModifiers.Control))
-                {
-                    e.Handled = true;
-                    Confirm();
-                }
-            }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
-        }
+                e.Handled = true;
+                Confirm();
+            }
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
 
         window.Opened += (_, _) => controls.FirstOrDefault()?.Focus();
         await Show(window, owner);
         return confirmed ? fields.Select((_, i) => Value(i)).ToArray() : null;
+    }
+
+    /// <summary>
+    /// An expander with the form's own background (the theme's is a darker block): see-through, a hairline around it
+    /// and the usual hover, from the current theme.
+    /// </summary>
+    public static void Blend(Expander expander)
+    {
+        Avalonia.Media.IBrush Theme(string key, Avalonia.Media.IBrush fallback) =>
+            Application.Current?.TryFindResource(key, Application.Current.ActualThemeVariant, out var value) == true && value is Avalonia.Media.IBrush brush ? brush : fallback;
+        var line = Theme("Hairline", Avalonia.Media.Brushes.Gray);
+        var hover = Theme("Hover", Avalonia.Media.Brushes.Transparent);
+        foreach (var key in new[] { "ExpanderHeaderBackground", "ExpanderHeaderBackgroundDisabled", "ExpanderContentBackground", "ExpanderChevronBackground" })
+        {
+            expander.Resources[key] = Avalonia.Media.Brushes.Transparent;
+        }
+
+        foreach (var key in new[] { "ExpanderHeaderBackgroundPointerOver", "ExpanderHeaderBackgroundPressed", "ExpanderChevronBackgroundPointerOver", "ExpanderChevronBackgroundPressed" })
+        {
+            expander.Resources[key] = hover;
+        }
+
+        foreach (var key in new[] { "ExpanderHeaderBorderBrush", "ExpanderHeaderBorderBrushPointerOver", "ExpanderHeaderBorderBrushPressed", "ExpanderContentBorderBrush" })
+        {
+            expander.Resources[key] = line;
+        }
     }
 
     /// <summary>A yes/no question; true only for <paramref name="yes"/>.</summary>

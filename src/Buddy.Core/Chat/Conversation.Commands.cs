@@ -68,20 +68,21 @@ public sealed partial class Conversation
             }
         });
 
-        Commands.Add(new("/stato", "scheda del task (senza ID: quello del ramo git)", "[ID]"), call =>
+        // /stato, /oggi and /modifiche live on inside /riprendi (its ID, its buttons): still run when typed or routed.
+        Commands.Add(new("/stato", "scheda del task (senza ID: quello del ramo git)", "[ID]", Hidden: true), call =>
         {
             var id = call.Rest.Length > 0 ? call.Rest.ToUpperInvariant() : _currentTask?.Id;
             Instant(call.Input, id is null ? "Nessun task nel nome del ramo: scrivi `/stato ID`." : _commands.Status(id));
             return Task.CompletedTask;
         });
 
-        Commands.Add(new("/oggi", "le note di oggi (Stato attuale…)"), call => Done(() => Instant(call.Input, _commands.Today())));
+        Commands.Add(new("/oggi", "le note di oggi (Stato attuale…)", Hidden: true), call => Done(() => Instant(call.Input, _commands.Today())));
         Commands.Add(new("/cerca", "cerca nel vault (anche per significato)", "parole"), call => SearchAsync(call));
-        Commands.Add(new("/modifiche", "file modificati, raggruppati per area"),
+        Commands.Add(new("/modifiche", "file modificati, raggruppati per area", Hidden: true),
             async call => Instant(call.Input, await _commands.ChangesAsync()));
         Commands.Add(new("/commit", "bozza del messaggio di commit (locale se piccolo; claude: con Claude)", "[claude]"), call => DraftAsync(call, commit: true));
         Commands.Add(new("/pr", "bozza di titolo e descrizione della PR (locale se piccola; claude: con Claude)", "[claude]"), call => DraftAsync(call, commit: false));
-        Commands.Add(new("/suggerisci", "dove spostare gli appunti aperti (proposta del modello locale)"), call => SuggestSortingAsync(call));
+        Commands.Add(new("/suggerisci", "dove spostare gli appunti aperti (proposta del modello locale; 👁 Anteprima sulla colonna Appunti)", Hidden: true), call => SuggestSortingAsync(call));
         Commands.Add(new("/stop", "interrompe la risposta in corso (anche ■ Ferma)"), _ => StopAsync());
         Commands.Add(new("/nuova", "nuova conversazione; quella attuale resta salvata"), async _ =>
         {
@@ -91,7 +92,10 @@ public sealed partial class Conversation
         Commands.Add(new("/uso", "uso di Claude oggi e limiti del piano"), call => Done(() => Instant(call.Input, _usage.Describe())));
         Commands.Add(new("/modello", "mostra o cambia il modello (anche dal nome in alto)", "[fable|opus|sonnet|haiku|locale <nome>]"),
             call => ModelCommandAsync(call.Input, call.Rest));
-        Commands.Add(new("/riprendi", "dove ero rimasto: task, ultima conversazione, modifiche, test"), call => ResumeAsync(call.Input));
+        Commands.Add(new("/riprendi", "dove ero rimasto: task, ultima conversazione, modifiche, test; con un ID la scheda di quel task", "[ID]"),
+            call => call.Rest.Trim().Length > 0
+                ? Done(() => Instant(call.Input, _commands.Status(call.Rest.Trim().ToUpperInvariant())))
+                : ResumeAsync(call.Input));
         Commands.Add(new("/voto", "👍 / 👎 sulle fonti di una risposta (dai pulsanti)", "su|giu N", Hidden: true), VoteAsync);
         Commands.Add(new("/riapri", "riapre una conversazione salvata", "ID", Hidden: true), async call =>
         {
@@ -108,20 +112,25 @@ public sealed partial class Conversation
             call => Done(() => Instant(call.Input, _commands.AddQuickNote(call.Rest))));
         Commands.Add(new("/sentita", "segna che oggi hai sentito una persona (pagina Persone)", "nome"),
             call => Done(() => Instant(call.Input, _commands.MarkContacted(call.Rest, DateOnly.FromDateTime(_clock.GetLocalNow().DateTime)))));
-        // The registry of what is said between colleagues (Registro.md and the calls): write, list, ask.
-        Commands.Add(new("/detto", "segna nel registro un'informazione detta da qualcuno", "nome: cosa [#tema]"),
+        // The registry of what is said between colleagues (Registro.md and the calls): write, list, ask, all from
+        // /registro. The old names still run when typed (and from the buttons), but are no longer suggested.
+        Commands.Add(new("/registro", "cosa ci si è detti: senza testo gli impegni aperti; «detto|accordo|impegno Nome: cosa» per scrivere; altrimenti una domanda a Claude",
+            "[detto|accordo|impegno Nome: cosa · impegni [nome] · domanda]"), RegistryAsync);
+        Commands.Add(new("/detto", "segna nel registro un'informazione detta da qualcuno", "nome: cosa [#tema]", Hidden: true),
             call => Done(() => Instant(call.Input, _commands.AddSaid(Vault.SaidKind.Info, call.Rest, DateOnly.FromDateTime(_clock.GetLocalNow().DateTime)))));
-        Commands.Add(new("/accordo", "segna nel registro un accordo preso con qualcuno", "nome: cosa [#tema]"),
+        Commands.Add(new("/accordo", "segna nel registro un accordo preso con qualcuno", "nome: cosa [#tema]", Hidden: true),
             call => Done(() => Instant(call.Input, _commands.AddSaid(Vault.SaidKind.Accordo, call.Rest, DateOnly.FromDateTime(_clock.GetLocalNow().DateTime)))));
-        Commands.Add(new("/impegno", "segna chi deve fare cosa, ed entro quando (io: se tocca a te)", "nome: cosa [entro giorno] [#tema]"),
+        Commands.Add(new("/impegno", "segna chi deve fare cosa, ed entro quando (io: se tocca a te)", "nome: cosa [entro giorno] [#tema]", Hidden: true),
             call => Done(() => Instant(call.Input, _commands.AddSaid(Vault.SaidKind.Impegno, call.Rest, DateOnly.FromDateTime(_clock.GetLocalNow().DateTime)))));
-        Commands.Add(new("/impegni", "gli impegni aperti: tuoi e degli altri (anche di una persona)", "[nome]"),
+        Commands.Add(new("/impegni", "gli impegni aperti: tuoi e degli altri (anche di una persona)", "[nome]", Hidden: true),
             call => Done(() => Instant(call.Input, _commands.Commitments(call.Rest, DateOnly.FromDateTime(_clock.GetLocalNow().DateTime)))));
-        Commands.Add(new("/chiedi", "domanda su cosa ci si è detti: risponde Claude dal registro e dalle call, con le fonti", "domanda"),
+        Commands.Add(new("/chiedi", "domanda su cosa ci si è detti: risponde Claude dal registro e dalle call, con le fonti", "domanda", Hidden: true),
             AskSaidAsync);
-        Commands.Add(new("/modelli", "i tuoi modelli di richiesta", "[nome = testo]"),
+        Commands.Add(new("/scorciatoie", "le tue richieste salvate: «nome = testo», poi /nome le manda", "[nome = testo]"),
             call => Done(() => TemplatesCommand(call.Input, call.Rest)));
-        Commands.Add(new("/log", "ultimi avvisi ed errori del Buddy (tutto: ultime righe)", "[tutto]"),
+        Commands.Add(new("/modelli", "i tuoi modelli di richiesta (ora /scorciatoie)", "[nome = testo]", Hidden: true),
+            call => Done(() => TemplatesCommand(call.Input, call.Rest)));
+        Commands.Add(new("/log", "ultimi avvisi ed errori del Buddy (tutto: ultime righe)", "[tutto]", Hidden: true),
             call => Done(() => Instant(call.Input, RecentLog(call.Rest.Equals("tutto", StringComparison.OrdinalIgnoreCase)))));
         Commands.Add(new("/segnala", "prepara il testo di una segnalazione (versione, sistema, ultimi errori, senza dati personali)", "[cosa è successo]"),
             call => Done(() => Instant(call.Input,
@@ -186,6 +195,43 @@ public sealed partial class Conversation
     }
 
     /// <summary>
+    /// "/registro": the open commitments; "/registro detto|accordo|impegno Nome: cosa" writes a line; "/registro impegni
+    /// [nome]" lists them; anything else is a question for Claude, as /chiedi.
+    /// </summary>
+    private Task RegistryAsync(CommandCall call)
+    {
+        var rest = call.Rest.Trim();
+        var parts = rest.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+        var verb = parts.FirstOrDefault()?.ToLowerInvariant() ?? "";
+        var after = parts.Length > 1 ? parts[1] : "";
+        var today = DateOnly.FromDateTime(_clock.GetLocalNow().DateTime);
+        Vault.SaidKind? kind = verb switch
+        {
+            "detto" or "info" => Vault.SaidKind.Info,
+            "accordo" => Vault.SaidKind.Accordo,
+            "impegno" => Vault.SaidKind.Impegno,
+            _ => null,
+        };
+        if (kind is { } write)
+        {
+            return Done(() => Instant(call.Input, _commands.AddSaid(write, after, today)));
+        }
+
+        if (rest.Length == 0 || verb == "impegni")
+        {
+            return Done(() => Instant(call.Input, _commands.Commitments(verb == "impegni" ? after : "", today)
+                + (rest.Length == 0 ? "\n\n" + RegistryHint : "")));
+        }
+
+        return AskSaidAsync(call);
+    }
+
+    private const string RegistryHint =
+        "Per scrivere: `/registro detto Domenico: i test in PROD li decide lui #CleanEnergy`, `/registro accordo …`, "
+        + "`/registro impegno Tony: mandarmi i sinonimi entro venerdì` (`io:` se tocca a te). "
+        + "Per chiedere: `/registro cosa ci siamo detti con Domenico sui test in PROD?`.";
+
+    /// <summary>
     /// "/chiedi cosa ci siamo detti con Domenico sui test in PROD?": Claude answers from the registry, the calls and the
     /// people's cards picked for the question, with its sources (it can open the notes for the details).
     /// </summary>
@@ -193,8 +239,8 @@ public sealed partial class Conversation
     {
         if (call.Rest.Trim().Length == 0)
         {
-            Instant(call.Input, "Scrivi la domanda: `/chiedi cosa ci siamo detti con Domenico sui test in PROD?`, "
-                                + "`/chiedi cosa è ancora aperto su CleanEnergy?`, `/chiedi chi decide i rilasci?`.");
+            Instant(call.Input, "Scrivi la domanda: `/registro cosa ci siamo detti con Domenico sui test in PROD?`, "
+                                + "`/registro cosa è ancora aperto su CleanEnergy?`, `/registro chi decide i rilasci?`.");
             return;
         }
 

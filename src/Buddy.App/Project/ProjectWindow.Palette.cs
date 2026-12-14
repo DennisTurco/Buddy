@@ -141,7 +141,8 @@ public partial class ProjectWindow
     private IEnumerable<PaletteItem> PaletteItems(string query)
     {
         // Views and your pages.
-        foreach (var (key, label, title) in Views)
+        // A page with tabs named like one of its tabs (Bacheca, Persone) is found as that tab, not twice.
+        foreach (var (key, label, title) in Views.Where(v => TabsOf(v.Key) is not { } tabs || !tabs.Any(t => Views.Any(o => o.Key == t.Key && o.Title == v.Title))))
         {
             if (Score(query, title) is var s and > 0)
             {

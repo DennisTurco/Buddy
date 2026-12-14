@@ -45,18 +45,35 @@ public class PermissionsAndCommandsTests
     [Test]
     public async Task A_disabled_command_only_says_it_is_off_and_is_not_suggested()
     {
-        var settings = new BuddySettings { ProjectPath = MissingVault, Assistant = { DisabledCommands = ["/oggi", "/lavora"] } };
+        var settings = new BuddySettings { ProjectPath = MissingVault, Assistant = { DisabledCommands = ["/uso", "/lavora"] } };
         var conversation = ModelCommandTests.Create(settings);
 
-        await conversation.SendAsync("/OGGI");
+        await conversation.SendAsync("/USO");
         await conversation.SendAsync("/lavora 12");
 
         Assert.That(conversation.Entries.Where(e => e.Speaker != Speaker.User).Select(e => e.Text),
             Has.All.Contain("è disattivato"));
         Assert.That(conversation.Mode, Is.EqualTo(ChatMode.Local), "nothing went to Claude");
-        Assert.That(conversation.Commands.All.Select(c => c.Name), Does.Not.Contain("/oggi"));
-        Assert.That(conversation.Commands.Everything.Select(c => c.Name), Does.Contain("/oggi"));
+        Assert.That(conversation.Commands.All.Select(c => c.Name), Does.Not.Contain("/uso"));
+        Assert.That(conversation.Commands.Everything.Select(c => c.Name), Does.Contain("/uso"));
         Assert.That(conversation.Commands.Matching("/la", ["lavora", "lancia"]).Select(c => c.Name), Is.EqualTo(new[] { "/lancia" }));
+    }
+
+    [Test]
+    public async Task Riprendi_with_an_id_shows_the_task_and_takes_the_place_of_stato_oggi_modifiche()
+    {
+        var conversation = ModelCommandTests.Create(new BuddySettings { ProjectPath = MissingVault });
+
+        await conversation.SendAsync("/riprendi t-42");
+
+        Assert.That(conversation.Entries.Last().Text, Does.Contain("Non trovo **T-42**"), "the task's card, as /stato");
+        var shown = conversation.Commands.All.Select(c => c.Name).ToList();
+        Assert.That(shown, Does.Contain("/riprendi").And.Contain("/scorciatoie"));
+        foreach (var old in new[] { "/stato", "/oggi", "/modifiche", "/suggerisci", "/modelli" })
+        {
+            Assert.That(shown, Does.Not.Contain(old));
+            Assert.That(conversation.Commands.Find(old), Is.Not.Null, $"{old} still runs (buttons, the router)");
+        }
     }
 
     [Test]

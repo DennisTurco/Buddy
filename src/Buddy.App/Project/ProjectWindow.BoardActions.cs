@@ -162,13 +162,10 @@ public partial class ProjectWindow
             return;
         }
 
-        var todo = _board.Columns.FirstOrDefault(c => c.Key == "todo");
-        var todoPath = todo is null ? null : FullPath(todo.NotePath);
-        var usedIds = _board.Columns.SelectMany(c => c.Items).Select(i => i.Id);
-        var nextId = BoardEntries.NextId(todoPath is not null && File.Exists(todoPath) ? File.ReadAllText(todoPath) : null, usedIds);
+        var nextId = NextTaskId();
         var knownTags = Tags.Defaults.Select(d => d.Name).Concat(_board.Columns.SelectMany(c => c.Items).SelectMany(i => i.TagList));
 
-        var form = new EntryFormWindow(column.Key, nextId, knownTags, goals: GoalNames()) { LocalAi = LocalAi };
+        var form = new EntryFormWindow(column.Key, nextId, knownTags, goals: GoalNames()) { LocalAi = LocalAi, People = PeopleNames(), NoteTitles = NoteTitles(), Types = CardTypes() };
         if (await (ShowEntryForm?.Invoke(form) ?? form.ShowAndWaitAsync(this)) is not { } entry)
         {
             return;
@@ -183,32 +180,77 @@ public partial class ProjectWindow
             _ when entry.Waiting => BoardEntries.WaitingTask(entry, id),
             _ => BoardEntries.Task(entry, id, today),
         };
-
-        var written = await WriteAsync(() =>
+        if (form.Deadline is { } deadline && column.Key is not ("appunti" or "controllare"))
         {
-            VaultWriter.AppendItem(FullPath(column.NotePath), section, text);
-            if (column.Key != "appunti" && todoPath is not null && File.Exists(todoPath))
-            {
-                // The id is taken: the counter moves past it, as /smista does.
-                var content = File.ReadAllText(todoPath).Replace("\r\n", "\n");
-                var advanced = BoardEntries.AdvanceNextId(content, id);
-                if (advanced != content)
-                {
-                    VaultWriter.Save(todoPath, content, advanced);
-                }
-            }
-        });
-        if (written)
+            text = ItemFields.Set(text, "scadenza", deadline.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        if (await WriteAsync(() => AppendTask(column, section, text, column.Key == "appunti" ? null : id)))
         {
             AfterEdit();
         }
+    }
+
+    /// <summary>The next free task ID, from To-Do's counter and the IDs already used.</summary>
+    private string NextTaskId()
+    {
+        var todo = _board?.Columns.FirstOrDefault(c => c.Key == "todo");
+        var todoPath = todo is null ? null : FullPath(todo.NotePath);
+        var usedIds = _board?.Columns.SelectMany(c => c.Items).Select(i => i.Id) ?? [];
+        return BoardEntries.NextId(todoPath is not null && File.Exists(todoPath) ? File.ReadAllText(todoPath) : null, usedIds);
+    }
+
+    /// <summary>Writes an item in a column's note; with <paramref name="id"/>, To-Do's counter moves past it, as /smista does.</summary>
+    private void AppendTask(BoardColumn column, string section, string text, string? id)
+    {
+        VaultWriter.AppendItem(FullPath(column.NotePath), section, text);
+        if (id is not null && _board?.Columns.FirstOrDefault(c => c.Key == "todo") is { } todo && FullPath(todo.NotePath) is var todoPath && File.Exists(todoPath))
+        {
+            var content = File.ReadAllText(todoPath).Replace("\r\n", "\n");
+            var advanced = BoardEntries.AdvanceNextId(content, id);
+            if (advanced != content)
+            {
+                VaultWriter.Save(todoPath, content, advanced);
+            }
+        }
+    }
+
+    /// <summary>A new task in Da fare from <paramref name="text"/> (with <paramref name="id"/> in it), offered back with Annulla.</summary>
+    private async Task<bool> AddTaskAsync(string text, string id, string message)
+    {
+        if (_board?.Columns.FirstOrDefault(c => c.Key == "todo") is not { } todo || !BoardEntries.Sections.TryGetValue("todo", out var section))
+        {
+            return false;
+        }
+
+        var path = FullPath(todo.NotePath);
+        MoveUndo? undo = null;
+        if (!await WriteAsync(() => undo = MoveUndo.Edit(path, message, () => AppendTask(todo, section, text, id))))
+        {
+            return false;
+        }
+
+        AfterEdit();
+        if (undo is not null)
+        {
+            OfferUndo(undo);
+        }
+
+        return true;
     }
 
     private void OnColumnActionClick(object? sender, RoutedEventArgs e)
     {
         if (sender is Control { DataContext: FlowAction action })
         {
-            ClaudeRequested?.Invoke(action.Command);
+            if (action.Skill.Length == 0)
+            {
+                ChatCommandRequested?.Invoke(action.Command); // the buddy's own command (👁 Anteprima): not for Claude
+            }
+            else
+            {
+                ClaudeRequested?.Invoke(action.Command);
+            }
         }
     }
 
@@ -259,10 +301,7 @@ public partial class ProjectWindow
             return;
         }
 
-        if (await WriteAsync(() => VaultWriter.ReplaceBlock(FullPath(card.Column.NotePath), card.Item.Raw, ItemFields.Set(card.Item.Raw, "tag", tag))))
-        {
-            AfterEdit();
-        }
+        await ReplaceCardAsync(card, ItemFields.Set(card.Item.Raw, "tag", tag), $"{card.Id ?? "Voce"}: {(tag is null ? "tag tolti" : "tag " + tag)}");
     }
 
     private async void OnIdeasClick(object? sender, RoutedEventArgs e)
@@ -288,13 +327,6 @@ public partial class ProjectWindow
 
     private void OnSortInboxClick(object? sender, RoutedEventArgs e) => ClaudeRequested?.Invoke("/smista");
 
-    private void OnTileClick(object? sender, RoutedEventArgs e)
-    {
-        if (sender is Control { DataContext: TileView tile })
-        {
-            ShowView(tile.Target);
-        }
-    }
 
     private async void OnQuickNoteKeyDown(object? sender, KeyEventArgs e)
     {
@@ -316,8 +348,8 @@ public partial class ProjectWindow
             return;
         }
 
-        // Same format as the notes written by hand: "- 2026-10-26 · text".
-        if (await WriteAsync(() => VaultWriter.AppendItem(FullPath(inbox.NotePath), "Appunti", $"- {DateTime.Today:yyyy-MM-dd} · {text}")))
+        // Same format as the notes written by hand ("- 2026-10-26 · text"), with "#tag p1 @persona" as fields.
+        if (await WriteAsync(() => VaultWriter.AppendItem(FullPath(inbox.NotePath), "Appunti", QuickNotes.Line(text, DateOnly.FromDateTime(DateTime.Today)))))
         {
             QuickNote.Text = "";
             QuickNoteDone.IsVisible = true;

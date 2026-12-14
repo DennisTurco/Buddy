@@ -17,6 +17,29 @@ public sealed record PageCard(string Title, string? Subtitle, IReadOnlyList<Chip
 
     public bool HasActions => Actions.Count > 0;
 
+    /// <summary>A click opens the card in the side panel (whole text, its buttons, its task, its note) instead of its note.</summary>
+    public bool OpensPanel { get; init; }
+
+    /// <summary>The task the card is about (a decision's), opened from the side panel.</summary>
+    public string? TaskId { get; init; }
+
+    public bool HasTaskId => TaskId is not null;
+
+    /// <summary>The panel's text when longer than the card's (a call's whole summary, its decisions and open points).</summary>
+    public string? PanelMarkdown { get; init; }
+
+    public string? PanelText => PanelMarkdown ?? Markdown;
+
+    public bool HasPanelText => !string.IsNullOrWhiteSpace(PanelText);
+
+    /// <summary>Boxes to tick from the panel (a call's actions), written back in the note.</summary>
+    public IReadOnlyList<PanelCheck> Checks { get; init; } = [];
+
+    public bool HasChecks => Checks.Count > 0;
+
+    /// <summary>The target is a note of the vault (not a page, a project, a link): the panel offers to open it.</summary>
+    public bool HasNote => Target is { } t && t.EndsWith(".md", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Nothing to show (a day with nothing registered): drawn a step back.</summary>
     public bool IsQuiet { get; init; }
 
@@ -25,6 +48,9 @@ public sealed record PageCard(string Title, string? Subtitle, IReadOnlyList<Chip
     public bool HasChips => Chips.Count > 0;
 
     public bool HasMarkdown => !string.IsNullOrWhiteSpace(Markdown);
+
+    /// <summary>A text too long for the card: cut with "Mostra tutto" (lists and paragraphs counted roughly).</summary>
+    public bool IsLong => Markdown is { } text && text.Length + 60 * text.Count(c => c == '\n') > 900;
 
     public bool HasTarget => Target is not null;
 
@@ -58,3 +84,18 @@ public sealed record PaletteItem(string Icon, string Title, string? Subtitle, st
 {
     public bool HasSubtitle => !string.IsNullOrWhiteSpace(Subtitle);
 }
+
+/// <summary>The culture of the dates the window shows ("16 ott"), whatever the system's.</summary>
+public static class Cultures
+{
+    public static CultureInfo Italian { get; } = CultureInfo.GetCultureInfo("it-IT");
+}
+
+/// <summary>A month of the Archivio: "dic 2026 · 12", its totals in the tooltip; a click shows only that month.</summary>
+public sealed record MonthChip(string Key, string Label, string Tip, bool IsSelected);
+
+/// <summary>A "- [ ]" line of a note shown in the side panel: ticking it writes the box (<see cref="VaultWriter.SetCheckbox"/>).</summary>
+public sealed record PanelCheck(string Text, bool Done, string Path, int Index, string Raw);
+
+/// <summary>One line of a card's "Fatto quando", ticked when it starts with "✓ ".</summary>
+public sealed record DoneWhenStep(int Index, string Text, bool Done);

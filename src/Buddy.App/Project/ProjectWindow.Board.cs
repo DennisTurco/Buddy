@@ -15,6 +15,36 @@ namespace Buddy.App.Project;
 /// </summary>
 public partial class ProjectWindow
 {
+    /// <summary>The periods of the Archivio's filter: label and days back (0 = everything).</summary>
+    private static readonly (string Label, int Days)[] ArchivePeriodDays =
+        [("Tutto", 0), ("Ultima settimana", 7), ("Ultimo mese", 31), ("Ultimi 3 mesi", 92), ("Ultimo anno", 366)];
+
+    /// <summary>The Archivio's period, in days back (0 = everything); not remembered between sessions.</summary>
+    private int _archiveDays;
+
+    /// <summary>The Archivio's month ("2026-12"), picked instead of a period; null: none.</summary>
+    private string? _archiveMonth;
+
+    private void OnArchiveMonthClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Avalonia.Controls.Control { DataContext: MonthChip month })
+        {
+            _archiveMonth = month.IsSelected ? null : month.Key;
+            _archiveDays = 0;
+            Render();
+        }
+    }
+
+    private void OnArchivePeriodClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Avalonia.Controls.Control { Tag: string label } && ArchivePeriodDays.FirstOrDefault(x => x.Label == label) is { Label: not null } period)
+        {
+            _archiveDays = period.Days;
+            _archiveMonth = null;
+            Render();
+        }
+    }
+
     private PointerPressedEventArgs? _dragPress;
     private Point _dragStart;
     private CardView? _dragCard;
@@ -90,6 +120,7 @@ public partial class ProjectWindow
     private bool CanDrop(CardView card, string to) =>
         SameColumn(card.Column.Key, to) ? false
         : to is "fatti" or "rifiutati" ? card.HasId && BoardMoves.ClosingSkill(card.Column.Key, to) is { } skill && _skills.Contains(skill)
+        : card.Column.Key == "appunti" && to is "todo" or "valutare" ? true // a form makes it a task
         : BoardMoves.Refusal(card.Column.Key, to) is null;
 
     private void OnColumnDragOver(object? sender, DragEventArgs e)
@@ -112,6 +143,12 @@ public partial class ProjectWindow
         if (target.Key is "fatti" or "rifiutati")
         {
             await CloseWithSkillAsync(card, target.Key);
+            return;
+        }
+
+        if (card.Column.Key == "appunti" && target.Key is "todo" or "valutare")
+        {
+            await PromoteAppuntoAsync(card, target.Key);
             return;
         }
 
@@ -147,6 +184,33 @@ public partial class ProjectWindow
         }
     }
 
+    /// <summary>
+    /// Replaces a card's text in its note and offers "↶ Annulla" (also Ctrl+Z) for it, like a move: quick edits are
+    /// one click, and so is taking them back.
+    /// </summary>
+    private async Task<bool> ReplaceCardAsync(CardView card, string text, string message)
+    {
+        if (text == card.Item.Raw)
+        {
+            return false;
+        }
+
+        MoveUndo? undo = null;
+        var path = FullPath(card.Column.NotePath);
+        if (!await WriteAsync(() => undo = MoveUndo.Edit(path, message, () => VaultWriter.ReplaceBlock(path, card.Item.Raw, text))))
+        {
+            return false;
+        }
+
+        AfterEdit();
+        if (undo is not null)
+        {
+            OfferUndo(undo);
+        }
+
+        return true;
+    }
+
     /// <summary>The last move, while its "Annulla" is offered.</summary>
     private MoveUndo? _undo;
 
@@ -157,7 +221,7 @@ public partial class ProjectWindow
     private void OfferUndo(MoveUndo undo)
     {
         _undo = undo;
-        UndoText.Text = $"Spostata: {undo.Description}";
+        UndoText.Text = undo.Message;
         UndoToast.IsVisible = true;
         _undoTimer ??= new Avalonia.Threading.DispatcherTimer(UndoTime, Avalonia.Threading.DispatcherPriority.Normal, (_, _) => HideUndo());
         _undoTimer.Stop();
@@ -225,6 +289,14 @@ public partial class ProjectWindow
     {
         if (card.Id is not { } id || BoardMoves.ClosingSkill(card.Column.Key, key) is not { } skill)
         {
+            return;
+        }
+
+        if (skill == "chiudi" && card.HasOpenSubtasks)
+        {
+            var open = _cards.Where(c => c.Item.Parent is { } p && string.Equals(p, id, StringComparison.OrdinalIgnoreCase) && !c.IsClosed)
+                .Select(c => c.Id ?? c.Title);
+            await Settings.Dialogs.ShowMessageAsync(this, $"{id} ha ancora sottotask aperti ({string.Join(", ", open)}): chiudi prima quelli.");
             return;
         }
 
@@ -297,12 +369,168 @@ public partial class ProjectWindow
         }
 
         var updated = ItemFields.Set(card.Item.Raw, "promemoria", date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "");
-        if (await WriteAsync(() => VaultWriter.ReplaceBlock(FullPath(card.Column.NotePath), card.Item.Raw, updated)))
+        await ReplaceCardAsync(card, updated, $"{card.Id ?? "Voce"}: promemoria {(date is { } d ? "il " + d.ToString("d MMMM", Cultures.Italian) : "tolto")}");
+    }
+
+    /// <summary>
+    /// An appunto dropped on Da fare or Da valutare: the task form filled from it (title, tags, details as context);
+    /// confirmed, the task is written with a new ID and the appunto leaves the inbox. One Annulla takes both back.
+    /// </summary>
+    internal async Task PromoteAppuntoAsync(CardView card, string to)
+    {
+        if (_board?.Columns.FirstOrDefault(c => c.Key == to) is not { } target || !BoardEntries.Sections.TryGetValue(to, out var section))
+        {
+            return;
+        }
+
+        var appunto = BoardEdits.ToEntry(card.Item, "appunti");
+        var prefill = new NewEntry
+        {
+            Title = appunto.Title, Tags = appunto.Tags, Context = appunto.Details,
+            Priority = card.Item.Field("priorita") ?? "P2",
+        };
+        var nextId = NextTaskId();
+        var knownTags = Tags.Defaults.Select(d => d.Name).Concat(_board.Columns.SelectMany(c => c.Items).SelectMany(i => i.TagList));
+        var form = new EntryFormWindow(to, nextId, knownTags, goals: GoalNames(), prefill: prefill)
+        {
+            LocalAi = LocalAi, People = PeopleNames(), NoteTitles = NoteTitles(), Types = CardTypes(),
+        };
+        if (await (ShowEntryForm?.Invoke(form) ?? form.ShowAndWaitAsync(this)) is not { } entry)
+        {
+            return;
+        }
+
+        var id = entry.Id.Length > 0 ? entry.Id : nextId;
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var text = entry.Waiting ? BoardEntries.WaitingTask(entry, id) : BoardEntries.Task(entry, id, today);
+        if (form.Deadline is { } deadline)
+        {
+            text = ItemFields.Set(text, "scadenza", deadline.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        }
+
+        if (card.Item.Field(People.CardField) is { } who)
+        {
+            text = ItemFields.Set(text, People.CardField, who); // "@Gino" of the quick note stays with the task
+        }
+
+        var paths = new[] { FullPath(target.NotePath), FullPath(card.Column.NotePath) };
+        var undos = new List<MoveUndo>();
+        if (await WriteAsync(() =>
+            {
+                undos.Add(MoveUndo.Edit(paths[0], "", () => AppendTask(target, section, text, id)));
+                undos.Add(MoveUndo.Edit(paths[1], "", () => VaultWriter.ReplaceBlock(paths[1], card.Item.Raw, "")));
+            }))
         {
             AfterEdit();
-            ShowToast(date is { } day
-                ? $"🔔 Promemoria il {day.ToString("d MMMM", CultureInfo.GetCultureInfo("it-IT"))}"
-                : "🔔 Promemoria tolto");
+            OfferUndo(MoveUndo.Combine($"Appunto → {id} in {target.Title}", undos));
+        }
+    }
+
+    /// <summary>"＋ Sottotask": a task that is a part of this one ([parte:: ID]), with its priority, tags and goal.</summary>
+    private async void OnCardSubtaskClick(object? sender, RoutedEventArgs e)
+    {
+        if (_selected is not { Id: { } id } card)
+        {
+            return;
+        }
+
+        var title = await Settings.Dialogs.AskAsync(this, "Sottotask", $"Titolo del sottotask di {id}:");
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return;
+        }
+
+        var newId = NextTaskId();
+        var text = $"- [ ] {newId} · {DateTime.Today:yyyy-MM-dd} · {title.Trim()}";
+        foreach (var key in new[] { "priorita", "tag", "obiettivo" })
+        {
+            if (card.Item.Field(key) is { } value)
+            {
+                text = ItemFields.Set(text, key, value);
+            }
+        }
+
+        await AddTaskAsync(ItemFields.Set(text, "parte", id), newId, $"{newId}: sottotask di {id}");
+    }
+
+    /// <summary>"🔒 Dopo…": the tasks this one waits for ([dopo:: T-004, T-005]); empty removes it.</summary>
+    private async void OnCardAfterClick(object? sender, RoutedEventArgs e)
+    {
+        if (_selected is not { } card || card.Item.Raw.Length == 0)
+        {
+            return;
+        }
+
+        var answer = await Settings.Dialogs.AskAsync(this, "Dopo",
+            "Quali task devono essere chiusi prima di questo? (ID separati da virgola, es. T-004, T-005; vuoto per togliere)",
+            string.Join(", ", card.Item.After));
+        if (answer is null)
+        {
+            return;
+        }
+
+        var ids = answer.Split([',', ' '], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(id => id.ToUpperInvariant()).Where(id => id != card.Item.Id).Distinct().ToList();
+        var unknown = ids.Where(id => !_cards.Any(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase))).ToList();
+        if (unknown.Count > 0)
+        {
+            await Settings.Dialogs.ShowMessageAsync(this, $"Non trovo {string.Join(", ", unknown)} sulla Bacheca: controlla l'ID.");
+            return;
+        }
+
+        await ReplaceCardAsync(card, ItemFields.Set(card.Item.Raw, "dopo", ids.Count == 0 ? null : string.Join(", ", ids)),
+            $"{card.Id}: {(ids.Count == 0 ? "non aspetta più altri task" : "dopo " + string.Join(", ", ids))}");
+    }
+
+    /// <summary>"▶ Inizia" / "⏹ Ferma": the timer of the task; stopping adds the time to [tempo:: …] (Annulla puts it back running).</summary>
+    private async void OnCardTimerClick(object? sender, RoutedEventArgs e)
+    {
+        if (_selected is not { Id: { } id } card)
+        {
+            return;
+        }
+
+        if (card.TimerStarted is not { } started)
+        {
+            WorkTimer.Start(id, DateTime.Now);
+            ShowToast($"⏱ Timer avviato su {id}");
+            Render();
+            return;
+        }
+
+        var elapsed = WorkTimer.Stop(id, DateTime.Now, tags: card.Item.TagList) ?? TimeSpan.Zero;
+        var total = WorkTimer.Add(card.Item.Worked, elapsed);
+        if (!await ReplaceCardAsync(card, ItemFields.Set(card.Item.Raw, "tempo", total), $"{id}: +{WorkTimer.Format(elapsed)} (totale {total})"))
+        {
+            WorkTimer.Restore(id, started); // not written: the time is not lost
+            Render();
+        }
+    }
+
+    /// <summary>"⧉ Duplica": the same task in Da fare with a new ID, without its state, history, time and PR.</summary>
+    private async void OnCardDuplicateClick(object? sender, RoutedEventArgs e)
+    {
+        if (_selected is not { Id: { } id } card)
+        {
+            return;
+        }
+
+        var newId = NextTaskId();
+        var lines = BoardMoves.SetState(card.Item.Raw, null, id).Replace("\r\n", "\n").Split('\n');
+        var first = System.Text.RegularExpressions.Regex.Replace(lines[0], @"^(\s*- )\[[ xX]\]", "$1[ ]");
+        first = first.Replace(id + " · ", newId + " · ");
+        first = System.Text.RegularExpressions.Regex.Replace(first, $@"(?<={System.Text.RegularExpressions.Regex.Escape(newId)} · )\d{{4}}-\d{{2}}-\d{{2}}",
+            DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+        foreach (var field in new[] { "tempo", "promemoria", "rivedere", "fino" })
+        {
+            first = ItemFields.Set(first, field, null);
+        }
+
+        var details = lines.Skip(1).Where(l => !l.TrimStart().StartsWith("- PR", StringComparison.OrdinalIgnoreCase)
+                                               && !l.Contains("costo:", StringComparison.OrdinalIgnoreCase)).Select(l => l.Replace("✓ ", ""));
+        if (await AddTaskAsync(string.Join('\n', details.Prepend(first)), newId, $"{newId}: copia di {id}"))
+        {
+            OpenTask(newId);
         }
     }
 
@@ -320,7 +548,7 @@ public partial class ProjectWindow
             : "Persone: " + string.Join(", ", people.Select(p => p.Nicknames.Count > 0 ? p.Nicknames[0] : p.Name)) + ".";
         var answer = await Settings.Dialogs.AskAsync(this, "Chi",
             $"Da chi dipende questa voce, o chi devi sentire? (nome o soprannome; vuoto per togliere)\n{known}",
-            card.Item.Field(People.CardField) ?? "");
+            card.Item.Field(People.CardField) ?? "", SuggestPeople);
         if (answer is null)
         {
             return;

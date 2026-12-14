@@ -35,8 +35,26 @@
         </DataTemplate>
 
         <!-- A compact card: board columns, archive, attention list. Click opens the side panel. -->
+        <!-- A line of the Panoramica: id in its step's colour, title, and on the right why it is there. -->
+        <DataTemplate x:Key="AttentionRowTemplate" x:DataType="p:AttentionRow">
+            <Button Classes="attnrow" Click="OnAttentionRowClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                    ToolTip.Tip="{Binding Tip}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Classes="small" IsVisible="{Binding HasQuick}" Click="OnAttentionQuickClick"
+                            ToolTip.Tip="{Binding QuickTip}" Margin="8,0,0,0" Padding="6,1" VerticalAlignment="Center">
+                        <chat:IconLabel Label="{Binding Quick}" />
+                    </Button>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding Meta}" Classes="muted" Classes.late="{Binding IsLate}"
+                               FontSize="{x:Static app:TextSize.Small}" Margin="10,0,0,0" VerticalAlignment="Center" />
+                    <TextBlock DockPanel.Dock="Left" Text="{Binding Id}" IsVisible="{Binding HasId}" Foreground="{Binding Accent}"
+                               FontFamily="{StaticResource MonoFont}" FontSize="{x:Static app:TextSize.Small}" FontWeight="SemiBold"
+                               Margin="0,0,8,0" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                </DockPanel>
+            </Button>
+        </DataTemplate>
         <DataTemplate x:Key="CardTemplate" x:DataType="p:CardView">
-            <Border Classes="card" Classes.closed="{Binding IsClosed}" Classes.selected="{Binding IsSelected}"
+            <Border Classes="card" Classes.closed="{Binding IsClosed}" Classes.selected="{Binding IsSelected}" Classes.marked="{Binding IsMarked}"
                     Classes.waiting="{Binding IsWaiting}" BorderBrush="{Binding Accent}" PointerReleased="OnCardPointerReleased">
                 <StackPanel>
                     <!-- A ⏸ task inside Da fare: a band says it is on hold. -->
@@ -62,7 +80,11 @@
                     </DockPanel>
                     <!-- Long titles and notes are cut: the whole text is in the tooltip. -->
                     <TextBlock Classes="title" Text="{Binding Title}" TextWrapping="Wrap" MaxLines="4" TextTrimming="CharacterEllipsis"
-                               FontWeight="Medium" LineHeight="18" Margin="0,4,0,0" ToolTip.Tip="{Binding Title}" ToolTip.ShowDelay="600" />
+                               FontWeight="Medium" LineHeight="18" Margin="0,4,0,0" ToolTip.Tip="{Binding Title}" ToolTip.ShowDelay="600"
+                               IsVisible="{Binding IsNotRenaming}" DoubleTapped="OnCardTitleDoubleTapped" />
+                    <!-- Double click on the title: renamed here, Enter to keep, Esc to leave it. -->
+                    <TextBox Text="{Binding Item.Title, Mode=OneTime}" IsVisible="{Binding IsRenaming}" TextWrapping="Wrap" Margin="0,4,0,0"
+                             KeyDown="OnCardRenameKeyDown" LostFocus="OnCardRenameLostFocus" AttachedToVisualTree="OnCardRenameShown" />
                     <TextBlock Text="{Binding Note}" IsVisible="{Binding HasNote}" TextWrapping="Wrap" MaxLines="2"
                                TextTrimming="CharacterEllipsis" Classes="muted" FontSize="{x:Static app:TextSize.Small}" Margin="0,3,0,0"
                                ToolTip.Tip="{Binding Note}" ToolTip.ShowDelay="600" />
@@ -204,6 +226,36 @@
             <Setter Property="Background" Value="{DynamicResource Selected}" />
             <Setter Property="BoxShadow" Value="{DynamicResource SelectionRing}" />
         </Style>
+        <!-- Calendario: a day, today ringed, the one under a dragged entry lit. -->
+        <Style Selector="Border.calday">
+            <Setter Property="Background" Value="{DynamicResource Surface}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Hairline}" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+        <Style Selector="Border.calday.today">
+            <Setter Property="BorderBrush" Value="{DynamicResource LinkInk}" />
+            <Setter Property="BorderThickness" Value="1.5" />
+        </Style>
+        <Style Selector="Border.calday.drop">
+            <Setter Property="Background" Value="{DynamicResource Selected}" />
+        </Style>
+        <Style Selector="Button.calentry">
+            <Setter Property="Background" Value="{DynamicResource Paper}" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="CornerRadius" Value="5" />
+        </Style>
+        <Style Selector="Button.calentry.late TextBlock">
+            <Setter Property="Foreground" Value="#E8857A" />
+        </Style>
+        <!-- More cards than the limit set for the column (Impostazioni): an amber edge. -->
+        <Style Selector="Border.column.overlimit">
+            <Setter Property="BorderBrush" Value="Goldenrod" />
+            <Setter Property="BorderThickness" Value="1.5" />
+        </Style>
+        <Style Selector="Border.card.marked">
+            <Setter Property="Background" Value="{DynamicResource Selected}" />
+            <Setter Property="BoxShadow" Value="{DynamicResource SelectionRing}" />
+        </Style>
         <Style Selector="Border.card.waiting">
             <Setter Property="Opacity" Value="0.82" />
         </Style>
@@ -230,6 +282,54 @@
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <!-- A tab of a page with tabs: plain text on the strip's hairline; the current one bold, underlined in the accent. -->
+        <!-- A line of the Panoramica: flat, lit on hover; a late date in the warning colour. -->
+        <Style Selector="Button.attnrow">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="11,5" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.attnrow:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Hover}" />
+        </Style>
+        <Style Selector="TextBlock.late">
+            <Setter Property="Foreground" Value="{DynamicResource WarmInk}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="Border.count">
+            <Setter Property="Background" Value="{DynamicResource InputBack}" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="7,1" />
+        </Style>
+        <Style Selector="Button.pagetab">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0,0,0,2" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Padding" Value="14,8" />
+            <Setter Property="Margin" Value="0,0,0,-1" />
+            <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+            <Setter Property="FontSize" Value="{x:Static app:TextSize.Base}" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.pagetab:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Hairline}" />
+            <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+        </Style>
+        <Style Selector="Button.pagetab:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="Button.pagetab.on">
+            <Setter Property="BorderBrush" Value="{DynamicResource ClaudeAccent}" />
+            <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="Button.pagetab.on:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="BorderBrush" Value="{DynamicResource ClaudeAccent}" />
         </Style>
         <Style Selector="Button.small">
             <Setter Property="Padding" Value="10,4" />
@@ -537,6 +637,51 @@
             <Setter Property="FontSize" Value="{x:Static app:TextSize.Caption}" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
+        <!-- A page card with a long text: cut until "Mostra tutto". -->
+        <Style Selector="Border.clamp.long">
+            <Setter Property="MaxHeight" Value="230" />
+        </Style>
+        <Style Selector="Border.clamp.long.open">
+            <Setter Property="MaxHeight" Value="100000" />
+        </Style>
+        <!-- The cut text fades out instead of stopping mid-line (a mask: right in light and dark). -->
+        <Style Selector="Border.clamp.long:not(.open)">
+            <Setter Property="OpacityMask">
+                <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                    <GradientStop Offset="0.7" Color="Black" />
+                    <GradientStop Offset="1" Color="Transparent" />
+                </LinearGradientBrush>
+            </Setter>
+        </Style>
+        <Style Selector="Button.more">
+            <Setter Property="FontSize" Value="{x:Static app:TextSize.Small}" />
+            <Setter Property="Foreground" Value="{DynamicResource LinkInk}" />
+        </Style>
+
+        <!-- The side bar's mode switch: flat segments, the chosen one raised. -->
+        <Style Selector="Button.segment">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="Padding" Value="2,4" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="CornerRadius" Value="7" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="FontSize" Value="{x:Static app:TextSize.Small}" />
+            <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+        </Style>
+        <Style Selector="Button.segment:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Hover}" />
+        </Style>
+        <Style Selector="Button.segment.on">
+            <Setter Property="Background" Value="{DynamicResource Selected}" />
+            <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="Button.segment.on /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Selected}" />
+            <Setter Property="BoxShadow" Value="{DynamicResource Elevation1}" />
+        </Style>
         <Style Selector="Button.tagfilter, Button.tagpick">
             <Setter Property="Background" Value="{DynamicResource InputBack}" />
             <Setter Property="BorderBrush" Value="{DynamicResource Hairline}" />
@@ -640,65 +785,28 @@
                 </DockPanel>
 
                 <!-- How the project is looked at: everything, the strategy or the execution (see WorkModes). -->
-                <Grid x:Name="WorkModeSwitch" DockPanel.Dock="Top" ColumnDefinitions="*,*,*" Margin="0,0,0,14">
-                    <Button x:Name="WorkModeAll" Grid.Column="0" Classes="tagfilter" Tag="" Margin="0,0,4,0"
-                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="OnWorkModeClick"
-                            ToolTip.Tip="Tutte le pagine del progetto">
-                        <chat:IconLabel Label="Tutto" />
-                    </Button>
-                    <Button x:Name="WorkModeStrategy" Grid.Column="1" Classes="tagfilter" Tag="strategy" Margin="0,0,4,0"
-                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="OnWorkModeClick"
-                            ToolTip.Tip="Strategia: obiettivi, decisioni, persone e accordi; Claude ragiona con te su priorità, alternative e rischi">
-                        <chat:IconLabel Label="🧭 Strategia" />
-                    </Button>
-                    <Button x:Name="WorkModeExecution" Grid.Column="2" Classes="tagfilter" Tag="execution" Margin="0"
-                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="OnWorkModeClick"
-                            ToolTip.Tip="Operativa: il flusso dei task, i test e le PR">
-                        <chat:IconLabel Label="⚙ Operativa" />
-                    </Button>
-                </Grid>
+                <!-- A segmented switch: the three words fit whole in the side bar (the icons are in the tooltips' pages). -->
+                <Border DockPanel.Dock="Top" Background="{DynamicResource InputBack}" BorderBrush="{DynamicResource Hairline}" BorderThickness="1" CornerRadius="10" Padding="3" Margin="0,0,0,14">
+                    <Grid x:Name="WorkModeSwitch" ColumnDefinitions="*,*,*">
+                        <Button x:Name="WorkModeAll" Grid.Column="0" Classes="segment" Tag="" Click="OnWorkModeClick"
+                                ToolTip.Tip="Tutte le pagine del progetto" Content="Tutto" />
+                        <Button x:Name="WorkModeStrategy" Grid.Column="1" Classes="segment" Tag="strategy" Click="OnWorkModeClick"
+                                ToolTip.Tip="Strategia: obiettivi, decisioni, persone e accordi; Claude ragiona con te su priorità, alternative e rischi"
+                                Content="Strategia" />
+                        <Button x:Name="WorkModeExecution" Grid.Column="2" Classes="segment" Tag="execution" Click="OnWorkModeClick"
+                                ToolTip.Tip="Operativa: il flusso dei task, i test e le PR" Content="Operativa" />
+                    </Grid>
+                </Border>
 
                 <StackPanel DockPanel.Dock="Bottom" Spacing="8">
-                    <Border x:Name="UsageCard" Classes="usage" Margin="0,0,0,8">
-                        <StackPanel Spacing="6">
-                            <!-- Click the title to fold the card to this one line (remembered between runs). -->
-                            <DockPanel Background="Transparent" Cursor="Hand" PointerPressed="OnUsageHeaderPressed"
-                                       ToolTip.Tip="Click per comprimere o espandere">
-                                <TextBlock DockPanel.Dock="Right" x:Name="UsageChevron" Text="▾" Classes="muted" FontSize="{x:Static app:TextSize.Small}" Margin="6,0,0,0" VerticalAlignment="Center" />
-                                <TextBlock DockPanel.Dock="Right" x:Name="UsageTurns" Classes="muted" FontSize="{x:Static app:TextSize.Small}" VerticalAlignment="Bottom" />
-                                <TextBlock x:Name="UsageTitle" Text="💳 Claude oggi" FontSize="{x:Static app:TextSize.Small}" FontWeight="SemiBold" Classes="muted" TextTrimming="CharacterEllipsis" />
-                            </DockPanel>
-                            <StackPanel x:Name="UsageDetails" Spacing="6">
-                            <TextBlock x:Name="UsageCost" FontSize="{x:Static app:TextSize.Title}" FontWeight="Bold" />
-                            <TextBlock Text="I tuoi limiti di utilizzo" FontSize="{x:Static app:TextSize.Small}" FontWeight="SemiBold" Classes="muted" Margin="0,4,0,0" />
-                            <ItemsControl x:Name="UsageLimits">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="p:LimitView">
-                                        <StackPanel Margin="0,2,0,6">
-                                            <!-- The side bar is narrow: the reset time goes under the bar instead of next to the label. -->
-                                            <DockPanel>
-                                                <TextBlock DockPanel.Dock="Right" Text="{Binding PercentText}" FontSize="{x:Static app:TextSize.Small}" Margin="8,0,0,0" />
-                                                <TextBlock Text="{Binding Label}" FontSize="{x:Static app:TextSize.Small}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                            </DockPanel>
-                                            <ProgressBar Classes="limit" Classes.warning="{Binding IsWarning}" Value="{Binding Percent}"
-                                                         IsVisible="{Binding HasPercent}" Margin="0,4,0,0" />
-                                            <TextBlock Text="{Binding Reset}" FontSize="{x:Static app:TextSize.Caption}" Classes="muted" Margin="0,2,0,0" />
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <TextBlock x:Name="UsageNoLimits" Classes="muted" FontSize="{x:Static app:TextSize.Caption}" TextWrapping="Wrap"
-                                       Text="Limiti non ancora letti." />
-                            </StackPanel>
-                        </StackPanel>
-                    </Border>
                     <Button Classes="action" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,0,0,4"
                             Click="OnIdeasClick"
                             ToolTip.Tip="Descrivi cosa vorresti aggiungere: l'AI propone idee che finiscono negli appunti (Ctrl+I)">
                         <chat:IconLabel Label="💡 Nuove idee…" />
                     </Button>
                     <TextBlock Text="Nuovo appunto" Classes="muted" FontSize="{x:Static app:TextSize.Small}" FontWeight="SemiBold" Margin="4,0,0,0" />
-                    <TextBox x:Name="QuickNote" PlaceholderText="✍ Scrivi e premi Invio (Ctrl+N)" TextWrapping="Wrap" MaxHeight="120"
+                    <TextBox x:Name="QuickNote" PlaceholderText="Scrivi e premi Invio (Ctrl+N)" TextWrapping="Wrap" MaxHeight="120"
+                             ToolTip.Tip="Anche #tag, p1/p2/p3 per la priorità, @nome per la persona: es. «Export lento #bug p1 @Gino»"
                              KeyDown="OnQuickNoteKeyDown" />
                     <TextBlock x:Name="QuickNoteDone" Classes="muted" FontSize="{x:Static app:TextSize.Small}" Margin="4,0,0,0" IsVisible="False" Text="✓ Aggiunto agli appunti" />
                     <!-- Obsidian in sight; the vault's folder, reread, bug, feature and donations in "⋯". -->
@@ -803,32 +911,17 @@
                     <TextBlock x:Name="ViewSubtitle" Classes="muted" FontSize="{x:Static app:TextSize.Body}" Margin="0,2,16,0" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
             </DockPanel>
+            <!-- The tabs of a page made of several (Conversazioni: Trascrizioni, Registro, Impegni…): a strip on a
+                 hairline, the current tab underlined, so they read as parts of the page and not as buttons. -->
+            <Border x:Name="PageTabsBar" DockPanel.Dock="Top" Margin="0,-6,0,14" IsVisible="False"
+                    BorderBrush="{DynamicResource Hairline}" BorderThickness="0,0,0,1">
+                <StackPanel x:Name="PageTabs" Orientation="Horizontal" Spacing="2" />
+            </Border>
 
             <Panel>
                 <!-- ====== Panoramica ====== -->
                 <ScrollViewer x:Name="OverviewView" HorizontalScrollBarVisibility="Disabled" SizeChanged="OnOverviewSizeChanged">
                     <StackPanel Spacing="16">
-                        <ItemsControl x:Name="Tiles">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <UniformGrid Rows="1" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="p:TileView">
-                                    <Button Classes="tile" Click="OnTileClick">
-                                        <StackPanel>
-                                            <Border Height="3" CornerRadius="2" Background="{Binding Accent}" Margin="0,0,0,8" Width="28" HorizontalAlignment="Left" />
-                                            <chat:IconLabel Label="{Binding Label}" IconSize="14" TextElement.Foreground="{DynamicResource Muted}"
-                                                            TextElement.FontSize="{x:Static app:TextSize.Body}" />
-                                            <TextBlock Text="{Binding Value}" FontSize="{x:Static app:TextSize.Display}" FontWeight="Bold" Margin="0,2,0,0" />
-                                            <TextBlock Text="{Binding Sub}" IsVisible="{Binding HasSub}" FontSize="{x:Static app:TextSize.Small}" Foreground="{Binding Accent}"
-                                                       TextTrimming="CharacterEllipsis" />
-                                        </StackPanel>
-                                    </Button>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
 
                         <!-- Strategy mode: what was decided and what is still open, instead of the flow's charts. -->
                         <Grid x:Name="StrategyPanel" ColumnDefinitions="*,16,*" IsVisible="False">
@@ -871,91 +964,50 @@
                             </Border>
                         </Grid>
 
-                        <Grid x:Name="OverviewTop" ColumnDefinitions="3*,16,2*">
-                            <Border Classes="panel">
-                                <StackPanel>
-                                    <DockPanel>
-                                        <TextBlock DockPanel.Dock="Right" x:Name="CompletionText" Classes="muted" FontSize="{x:Static app:TextSize.Body}" VerticalAlignment="Center" />
-                                        <chat:IconLabel Classes="section" Label="🧭 Il flusso" />
-                                    </DockPanel>
-                                    <Border CornerRadius="7" ClipToBounds="True" Margin="0,2,0,10">
-                                        <Grid x:Name="FlowBar" Height="14" />
-                                    </Border>
-                                    <ItemsControl x:Name="FlowLegend">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <WrapPanel />
-                                            </ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate x:DataType="p:SegmentView">
-                                                <StackPanel Orientation="Horizontal" Margin="0,0,14,4">
-                                                    <Ellipse Width="9" Height="9" Fill="{Binding Accent}" VerticalAlignment="Center" Margin="0,0,5,0" />
-                                                    <TextBlock Text="{Binding Text}" FontSize="{x:Static app:TextSize.Body}" />
-                                                </StackPanel>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </StackPanel>
-                            </Border>
-                            <Border Grid.Column="2" Classes="panel">
-                                <StackPanel>
-                                    <DockPanel>
-                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                                            <StackPanel Orientation="Horizontal" Spacing="4">
-                                                <Border Width="9" Height="9" CornerRadius="2" Background="#B99BF5" VerticalAlignment="Center" />
-                                                <TextBlock Text="nuove" FontSize="{x:Static app:TextSize.Small}" Classes="muted" />
-                                            </StackPanel>
-                                            <StackPanel Orientation="Horizontal" Spacing="4">
-                                                <Border Width="9" Height="9" CornerRadius="2" Background="#5FBF77" VerticalAlignment="Center" />
-                                                <TextBlock Text="chiusi" FontSize="{x:Static app:TextSize.Small}" Classes="muted" />
-                                            </StackPanel>
-                                        </StackPanel>
-                                        <chat:IconLabel Classes="section" Label="📈 Ultime 8 settimane" />
-                                    </DockPanel>
-                                    <ItemsControl x:Name="WeeksChart" Height="134">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <UniformGrid Rows="1" />
-                                            </ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <!-- Under the pointer a week lights up and shows its numbers; a baseline joins the weeks,
-                                                 so an empty one reads as zero instead of a gap. -->
-                                            <DataTemplate x:DataType="p:WeekView">
-                                                <Border Classes="week" ToolTip.Tip="{Binding Tip}">
-                                                    <DockPanel>
-                                                        <TextBlock DockPanel.Dock="Bottom" Text="{Binding Label}" FontSize="{x:Static app:TextSize.Caption}" Classes="muted"
-                                                                   Classes.current="{Binding IsCurrent}" HorizontalAlignment="Center" Margin="0,4,0,0" />
-                                                        <Border DockPanel.Dock="Bottom" Height="1" Background="{DynamicResource Divider}" />
-                                                        <StackPanel VerticalAlignment="Bottom" Spacing="3">
-                                                            <TextBlock Classes="weekvalue" Text="{Binding ValueText}" HorizontalAlignment="Center"
-                                                                       FontSize="{x:Static app:TextSize.Caption}" FontWeight="SemiBold" />
-                                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="2">
-                                                                <Border Width="11" Height="{Binding AddedHeight}" CornerRadius="3,3,0,0" Background="#B99BF5" VerticalAlignment="Bottom" />
-                                                                <Border Width="11" Height="{Binding ClosedHeight}" CornerRadius="3,3,0,0" Background="#5FBF77" VerticalAlignment="Bottom" />
-                                                            </StackPanel>
-                                                        </StackPanel>
-                                                    </DockPanel>
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </StackPanel>
-                            </Border>
-                        </Grid>
-
                         <Grid x:Name="OverviewBottom" ColumnDefinitions="3*,16,2*">
                             <Border Classes="panel" VerticalAlignment="Top">
                                 <StackPanel>
-                                    <chat:IconLabel Classes="section" Label="⚡ Richiede attenzione" />
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Classes="small" Click="OnExportStateClick" VerticalAlignment="Center" Margin="6,0,0,0"
+                                                ToolTip.Tip="Salva in Word o markdown lo stato del progetto (in corso, da controllare, in scadenza, bloccati, chiusi di recente, prossimi), da mandare a chi lo chiede">
+                                            <chat:IconLabel Label="📄 Esporta" />
+                                        </Button>
+                                        <Button DockPanel.Dock="Right" Classes="small" Click="OnCloseDayClick" VerticalAlignment="Center" Margin="6,0,0,0"
+                                                ToolTip.Tip="Cosa hai fatto oggi (task chiusi e spostati, tempo del timer) e cosa resta dei task pianificati, da rimandare a domani">
+                                            <chat:IconLabel Label="🌙 Chiudi la giornata" />
+                                        </Button>
+                                        <Button x:Name="PlanDayButton" DockPanel.Dock="Right" Classes="small" Click="OnPlanDayClick" VerticalAlignment="Center"
+                                                ToolTip.Tip="Sceglie 3 task per oggi (quelli in corso, poi le scadenze più vicine e le P1): li vedi con «🎯 oggi» sulla Bacheca" />
+                                        <chat:IconLabel Classes="section" Label="⚡ Da guardare oggi" />
+                                    </DockPanel>
+                                    <!-- The day in one line, as a soft callout above the groups. -->
+                                    <Border x:Name="MorningCallout" Background="{DynamicResource Selected}" CornerRadius="10" Padding="12,8" Margin="0,2,0,12"
+                                            IsVisible="{Binding #MorningLine.IsVisible}">
+                                        <DockPanel>
+                                            <chat:LineIcon DockPanel.Dock="Left" Data="{StaticResource IconSun}" Size="15" Foreground="{DynamicResource LinkInk}"
+                                                           Margin="0,0,10,0" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="MorningLine" TextWrapping="Wrap" FontWeight="SemiBold" IsVisible="False" />
+                                        </DockPanel>
+                                    </Border>
                                     <TextBlock x:Name="NothingUrgent" Classes="empty" Text="Niente di urgente: tutto sotto controllo 👌" />
+                                    <!-- One line per thing, grouped by why it needs you; the first five of each, the rest one click away. -->
                                     <ItemsControl x:Name="AttentionList">
                                         <ItemsControl.ItemTemplate>
-                                            <DataTemplate x:DataType="p:AttentionView">
-                                                <StackPanel>
-                                                    <TextBlock Text="{Binding Reason}" FontSize="{x:Static app:TextSize.Small}" FontWeight="SemiBold" Foreground="{Binding Card.Accent}" Margin="2,0,0,3" />
-                                                    <ContentControl Content="{Binding Card}" ContentTemplate="{StaticResource CardTemplate}" />
+                                            <DataTemplate x:DataType="p:AttentionGroup">
+                                                <StackPanel Margin="0,4,0,12">
+                                                    <DockPanel Margin="0,0,0,2">
+                                                        <Border DockPanel.Dock="Left" Width="3" Height="14" CornerRadius="2" Background="{Binding Accent}"
+                                                                Margin="0,0,8,0" VerticalAlignment="Center" />
+                                                        <Border DockPanel.Dock="Right" Classes="count" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding CountText}" FontSize="{x:Static app:TextSize.Caption}" FontWeight="SemiBold" />
+                                                        </Border>
+                                                        <chat:IconLabel Label="{Binding Title}" IconSize="13" TextElement.FontWeight="SemiBold"
+                                                                        TextElement.FontSize="{x:Static app:TextSize.Body}" />
+                                                    </DockPanel>
+                                                    <ItemsControl ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource AttentionRowTemplate}" />
+                                                    <Button Classes="link" Content="{Binding MoreText}" IsVisible="{Binding HasMore}" Tag="{Binding MoreTarget}"
+                                                            Click="OnAttentionMoreClick" Margin="11,2,0,0" Foreground="{DynamicResource LinkInk}"
+                                                            FontSize="{x:Static app:TextSize.Small}" />
                                                 </StackPanel>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
@@ -989,7 +1041,7 @@
                                 <Border x:Name="RecentPanel" Classes="panel">
                                     <StackPanel>
                                         <chat:IconLabel Classes="section" Label="✅ Chiusi di recente" />
-                                        <ItemsControl x:Name="RecentList" ItemTemplate="{StaticResource CardTemplate}" />
+                                        <ItemsControl x:Name="RecentList" ItemTemplate="{StaticResource AttentionRowTemplate}" />
                                     </StackPanel>
                                 </Border>
                                 <!-- Small things to tidy: broken links, isolated notes, tasks without "Fatto quando", stale checklists. -->
@@ -1071,6 +1123,30 @@
                             ToolTip.Tip="Importa in To-Do le card assegnate a te (Jira, issue di GitHub, Azure Boards) che non sono ancora nella bacheca">
                         <chat:IconLabel Label="⬇ Importa" />
                     </Button>
+                    <!-- Saved filters ("#bug p1", "@Gino") under a name; right click removes one. -->
+                    <ItemsControl x:Name="SavedFilterBar">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="p:TagOption">
+                                <Button Classes="tagfilter" Classes.on="{Binding IsSelected}" Click="OnSavedFilterClick" ToolTip.Tip="Filtro salvato · clic destro per toglierlo">
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Togli questo filtro" Click="OnSavedFilterRemove" />
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                    <chat:IconLabel Label="{Binding Name, StringFormat='⛃ {0}'}" />
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button x:Name="SaveFilterButton" Classes="tagfilter" Click="OnSaveFilterClick" IsVisible="False"
+                            ToolTip.Tip="Tiene il filtro scritto sopra come una chip, da riapplicare con un clic. Nel filtro: #tag, p1, @persona e testo">
+                        <chat:IconLabel Label="⛃ Salva filtro" />
+                    </Button>
                     <ItemsControl x:Name="TagBar">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
@@ -1116,7 +1192,7 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="p:ColumnView">
-                            <Border Classes="column" Classes.empty="{Binding IsEmpty}" CornerRadius="14" Padding="8" Margin="0,0,12,0"
+                            <Border Classes="column" Classes.empty="{Binding IsEmpty}" Classes.overlimit="{Binding IsOverLimit}" CornerRadius="14" Padding="8" Margin="0,0,12,0"
                                     DragDrop.AllowDrop="True">
                                 <Panel>
                                 <!-- An empty column is a narrow strip (count, ＋, title down the side): the others get its room.
@@ -1186,12 +1262,31 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
                 </ScrollViewer>
+                <!-- Cards chosen with Ctrl+click: what to do to all of them at once. -->
+                <Border x:Name="MarkBar" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,64" Padding="14,6,6,6"
+                        CornerRadius="10" Background="{DynamicResource Frame}" BoxShadow="{DynamicResource Elevation3}" IsVisible="False">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock x:Name="MarkText" VerticalAlignment="Center" Foreground="{DynamicResource Paper}" FontSize="{x:Static app:TextSize.Body}" Margin="0,0,6,0" />
+                        <Button Classes="small" Click="OnMarkPriorityClick" Tag="P1" Content="P1" ToolTip.Tip="Priorità P1 a tutte" />
+                        <Button Classes="small" Click="OnMarkPriorityClick" Tag="P2" Content="P2" ToolTip.Tip="Priorità P2 a tutte" />
+                        <Button Classes="small" Click="OnMarkPriorityClick" Tag="P3" Content="P3" ToolTip.Tip="Priorità P3 a tutte" />
+                        <Button Classes="small" Click="OnMarkTagClick" ToolTip.Tip="Aggiungi un tag a tutte">
+                            <chat:IconLabel Label="🏷 Tag…" />
+                        </Button>
+                        <Button x:Name="MarkMoveButton" Classes="small" Click="OnMarkMoveClick" ToolTip.Tip="Sposta tutte in un'altra colonna">
+                            <chat:IconLabel Label="➡ Sposta in…" />
+                        </Button>
+                        <Button Classes="small" Click="OnMarkClearClick" ToolTip.Tip="Togli la selezione (Esc)">
+                            <chat:IconLabel Label="✕" />
+                        </Button>
+                    </StackPanel>
+                </Border>
                 <!-- After a card is dragged: what moved and "Annulla" (also Ctrl+Z), for a few seconds. -->
                 <Border x:Name="UndoToast" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,14" Padding="14,8,8,8"
                         CornerRadius="10" Background="{DynamicResource Frame}" BoxShadow="{DynamicResource Elevation3}" IsVisible="False">
                     <StackPanel Orientation="Horizontal" Spacing="12">
                         <TextBlock x:Name="UndoText" VerticalAlignment="Center" Foreground="{DynamicResource Paper}" FontSize="{x:Static app:TextSize.Body}" />
-                        <Button Classes="small" Click="OnUndoMoveClick" ToolTip.Tip="Rimette la voce dov'era (Ctrl+Z)">
+                        <Button Classes="small" Click="OnUndoMoveClick" ToolTip.Tip="Annulla l'ultimo spostamento o modifica (Ctrl+Z)">
                             <chat:IconLabel Label="↶ Annulla" />
                         </Button>
                     </StackPanel>
@@ -1200,8 +1295,50 @@
                 </DockPanel>
 
                 <!-- ====== Archivio ====== -->
-                <Grid x:Name="ArchiveView" ColumnDefinitions="*,16,*" IsVisible="False">
-                    <Border Classes="panel">
+                <!-- ====== Calendario: the dates on the cards, a month at a time; drag an entry to another day. ====== -->
+                <DockPanel x:Name="CalendarView" IsVisible="False">
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                        <Button DockPanel.Dock="Left" Classes="small" Content="‹" Click="OnCalendarPrevClick" ToolTip.Tip="Mese prima" />
+                        <Button DockPanel.Dock="Left" Classes="small" Content="›" Click="OnCalendarNextClick" ToolTip.Tip="Mese dopo" Margin="4,0,0,0" />
+                        <Button DockPanel.Dock="Left" Classes="small" Content="Oggi" Click="OnCalendarTodayClick" Margin="4,0,12,0" />
+                        <TextBlock x:Name="CalendarTitle" FontWeight="SemiBold" FontSize="{x:Static app:TextSize.Title}" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <Grid x:Name="CalendarGrid" />
+                </DockPanel>
+                <Grid x:Name="ArchiveView" ColumnDefinitions="*,16,*" RowDefinitions="Auto,*" IsVisible="False">
+                    <!-- When: the periods, so a closed task is found without scrolling the whole history. -->
+                    <StackPanel Grid.ColumnSpan="3" Margin="0,0,0,10" Spacing="4">
+                    <ItemsControl x:Name="ArchivePeriods">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="p:TagOption">
+                                <Button Classes="tagpick" Classes.on="{Binding IsSelected}" Click="OnArchivePeriodClick" Tag="{Binding Name}">
+                                    <TextBlock Text="{Binding Label}" FontSize="{x:Static app:TextSize.Small}" />
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <!-- Month by month, with what was closed, the time measured and the cost (in the tooltip). -->
+                    <ItemsControl x:Name="ArchiveMonths">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="p:MonthChip">
+                                <Button Classes="tagpick" Classes.on="{Binding IsSelected}" Click="OnArchiveMonthClick" ToolTip.Tip="{Binding Tip}">
+                                    <TextBlock Text="{Binding Label}" FontSize="{x:Static app:TextSize.Small}" />
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    </StackPanel>
+                    <Border Grid.Row="1" Classes="panel">
                         <DockPanel>
                             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
                                 <chat:IconLabel Classes="section" Label="✅ Fatti" Margin="0" />
@@ -1223,7 +1360,7 @@
                             </Panel>
                         </DockPanel>
                     </Border>
-                    <Border Grid.Column="2" Classes="panel">
+                    <Border Grid.Row="1" Grid.Column="2" Classes="panel">
                         <DockPanel>
                             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
                                 <chat:IconLabel Classes="section" Label="🚫 Rifiutati" Margin="0" />
@@ -1611,7 +1748,7 @@
                     </DockPanel>
                 </Border>
 
-                <!-- ====== Generic page: your pages, Decisioni, Glossario, Costi, Settimana, PR ====== -->
+                <!-- ====== Generic page: your pages, Decisioni, Glossario, Costi, Settimana, Conversazioni ====== -->
                 <DockPanel x:Name="GenericView" IsVisible="False">
                     <WrapPanel x:Name="PageButtons" DockPanel.Dock="Top" Margin="0,0,0,10">
                         <WrapPanel.Styles>
@@ -1664,22 +1801,11 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="p:PageCard">
-                                        <Border Classes="panel" Classes.quiet="{Binding IsQuiet}" Width="{DynamicResource PageCardWidth}" Margin="0,0,12,12" BorderBrush="{Binding AccentBrush}"
-                                                BorderThickness="3,0,0,0" Cursor="Hand" Tapped="OnPageCardTapped"
-                                                ToolTip.Tip="{Binding Target}">
-                                            <StackPanel>
-                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="{x:Static app:TextSize.Base}" TextWrapping="Wrap" />
-                                                <TextBlock Text="{Binding Subtitle}" IsVisible="{Binding HasSubtitle}" Classes="muted" FontSize="{x:Static app:TextSize.Small}" Margin="0,2,0,0" TextWrapping="Wrap" />
-                                                <ItemsControl ItemsSource="{Binding Chips}" IsVisible="{Binding HasChips}" Margin="0,6,0,0" ItemTemplate="{StaticResource ChipTemplate}">
-                                                    <ItemsControl.ItemsPanel>
-                                                        <ItemsPanelTemplate>
-                                                            <WrapPanel />
-                                                        </ItemsPanelTemplate>
-                                                    </ItemsControl.ItemsPanel>
-                                                </ItemsControl>
-                                                <chat:MarkdownView Markdown="{Binding Markdown}" IsVisible="{Binding HasMarkdown}" Margin="0,6,0,0" Loaded="OnMarkdownLoaded" />
-                                                <!-- The card's own buttons (a call's actions and open points): Claude works on one. -->
-                                                <ItemsControl ItemsSource="{Binding Actions}" IsVisible="{Binding HasActions}" Margin="0,8,0,0">
+                                        <Border Classes="panel pagecard" Classes.quiet="{Binding IsQuiet}" Width="{DynamicResource PageCardWidth}" Margin="0,0,12,12" BorderBrush="{Binding AccentBrush}"
+                                                BorderThickness="3,0,0,0" Cursor="Hand" Tapped="OnPageCardTapped">
+                                            <!-- The buttons at the bottom of every card, also when the row makes it taller than its text. -->
+                                            <DockPanel>
+                                                <ItemsControl DockPanel.Dock="Bottom" ItemsSource="{Binding Actions}" IsVisible="{Binding HasActions}" Margin="0,10,0,-6">
                                                     <ItemsControl.ItemsPanel>
                                                         <ItemsPanelTemplate>
                                                             <WrapPanel />
@@ -1694,7 +1820,23 @@
                                                         </DataTemplate>
                                                     </ItemsControl.ItemTemplate>
                                                 </ItemsControl>
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="{x:Static app:TextSize.Base}" TextWrapping="Wrap" />
+                                                <TextBlock Text="{Binding Subtitle}" IsVisible="{Binding HasSubtitle}" Classes="muted" FontSize="{x:Static app:TextSize.Small}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                                <ItemsControl ItemsSource="{Binding Chips}" IsVisible="{Binding HasChips}" Margin="0,6,0,0" ItemTemplate="{StaticResource ChipTemplate}">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <WrapPanel />
+                                                        </ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                </ItemsControl>
+                                                <!-- A long text is cut to a few lines: "Mostra tutto" opens it (the side panel has it all too). -->
+                                                <Border Classes="clamp" Classes.long="{Binding IsLong}" ClipToBounds="True" IsVisible="{Binding HasMarkdown}" Margin="0,6,0,0">
+                                                    <chat:MarkdownView Markdown="{Binding Markdown}" Loaded="OnMarkdownLoaded" />
+                                                </Border>
+                                                <Button Classes="link more" IsVisible="{Binding IsLong}" Click="OnPageCardMoreClick" Margin="0,4,0,0" Content="Mostra tutto" />
                                             </StackPanel>
+                                            </DockPanel>
                                         </Border>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
@@ -1778,7 +1920,8 @@
                             <TextBlock DockPanel.Dock="Right" Text="{Binding DateText}" Classes="muted" FontSize="{x:Static app:TextSize.Body}" VerticalAlignment="Center" />
                             <TextBlock Text="{Binding Id}" IsVisible="{Binding HasId}" Classes="id" FontSize="{x:Static app:TextSize.Base}" Foreground="{Binding Accent}" />
                         </DockPanel>
-                        <SelectableTextBlock Text="{Binding Title}" FontSize="{x:Static app:TextSize.Title}" FontWeight="Bold" TextWrapping="Wrap" Margin="0,4,0,0" />
+                        <SelectableTextBlock x:Name="DetailTitle" Text="{Binding Title}" FontSize="{x:Static app:TextSize.Title}" FontWeight="Bold" TextWrapping="Wrap" Margin="0,4,0,0"
+                                             DoubleTapped="OnDetailTitleDoubleTapped" ToolTip.Tip="Doppio clic per rinominare" />
                         <Border Classes="inset" IsVisible="{Binding HasNote}" Margin="0,12,0,0">
                             <chat:MarkdownView Markdown="{Binding NoteMarkdown}" Loaded="OnMarkdownLoaded" />
                         </Border>
@@ -1789,6 +1932,77 @@
                                 </ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
                         </ItemsControl>
+                        <!-- What to do with the card, right under it: not after the details and the history. -->
+                        <WrapPanel Margin="0,12,0,0">
+                            <Button Classes="small" Click="OnEditCardClick" Margin="0,0,6,6" ToolTip.Tip="Ctrl+E">
+                                <chat:IconLabel Label="✏ Modifica" />
+                            </Button>
+                            <Button x:Name="CardManualTestsButton" Classes="small" Click="OnCardManualTestsClick" Margin="0,0,6,6" IsVisible="False" />
+                            <Button Classes="small" Content="Apri in Obsidian" Click="OnOpenCardNoteClick" Margin="0,0,6,6" />
+                            <Button x:Name="CardIssueButton" Classes="small" Click="OnCardIssueClick" Margin="0,0,6,6" IsVisible="False" />
+                            <Button Classes="small" Click="OnRemindClick" Margin="0,0,6,6"
+                                    ToolTip.Tip="Scrive [promemoria:: data] nella voce: quel giorno il Buddy te la ripropone in chat">
+                                <chat:IconLabel Label="🔔 Ricordamelo…" />
+                            </Button>
+                            <Button Classes="small" Click="OnCardPersonClick" Margin="0,0,6,6"
+                                    ToolTip.Tip="Scrive [chi:: nome] nella voce: la persona da cui dipende o da sentire. Il Buddy te la ricorda, con i consigli della pagina Persone">
+                                <chat:IconLabel Label="👤 Chi…" />
+                            </Button>
+                            <Button x:Name="CardAfterButton" Classes="small" Click="OnCardAfterClick" Margin="0,0,6,6"
+                                    ToolTip.Tip="Scrive [dopo:: T-004] nella voce: è bloccata finché T-004 non è chiuso, poi la Panoramica te la segnala">
+                                <chat:IconLabel Label="🔒 Dopo…" />
+                            </Button>
+                            <Button x:Name="CardTimerButton" Classes="small" Click="OnCardTimerClick" Margin="0,0,6,6"
+                                    ToolTip.Tip="Misura il tempo sul task: quando lo fermi si somma a [tempo:: …] nella voce, accanto alla stima" />
+                            <Button x:Name="CardSubtaskButton" Classes="small" Click="OnCardSubtaskClick" Margin="0,0,6,6"
+                                    ToolTip.Tip="Un task che è una parte di questo ([parte:: ID]): la card conta quanti ne hai chiusi, e non si chiude finché ne resta uno aperto">
+                                <chat:IconLabel Label="＋ Sottotask" />
+                            </Button>
+                            <Button x:Name="CardDuplicateButton" Classes="small" Click="OnCardDuplicateClick" Margin="0,0,6,6"
+                                    ToolTip.Tip="Un task uguale in Da fare, con un nuovo ID: per un lavoro simile su un'altra parte">
+                                <chat:IconLabel Label="⧉ Duplica" />
+                            </Button>
+                        </WrapPanel>
+                        <!-- A dated line under the card, without the form: what happened, who said what. -->
+                        <TextBox x:Name="CardNoteBox" PlaceholderText="Aggiungi una nota… (Invio · N)" Margin="0,2,0,8" KeyDown="OnCardNoteKeyDown"
+                                 ToolTip.Tip="Scrive sotto la card una riga con la data di oggi, es. «2026-12-14: sentito Gino, aspetta il cliente»" />
+                        <!-- Priority in one click, for the columns whose cards have one. -->
+                        <StackPanel x:Name="QuickPriority" Orientation="Horizontal" Spacing="4" Margin="0,2,0,0" IsVisible="False">
+                            <TextBlock Text="Priorità" Classes="muted" FontSize="{x:Static app:TextSize.Small}" VerticalAlignment="Center" Margin="0,0,4,0" />
+                            <ItemsControl x:Name="PriorityPicks">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" Spacing="4" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="p:TagOption">
+                                        <Button Classes="tagpick" Classes.on="{Binding IsSelected}" Click="OnQuickPriorityClick" Tag="{Binding Name}"
+                                                ToolTip.Tip="Scrive la priorità nella voce (di nuovo: la toglie)">
+                                            <TextBlock Text="{Binding Name}" FontSize="{x:Static app:TextSize.Small}" />
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                        <!-- Fatto quando on several lines: a list to tick, written back in the card ("✓ "). -->
+                        <StackPanel x:Name="DoneWhenPanel" Margin="0,14,0,0" IsVisible="False">
+                            <TextBlock x:Name="DoneWhenTitle" Classes="overline" Margin="0,0,0,4" />
+                            <ItemsControl x:Name="DoneWhenList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="p:DoneWhenStep">
+                                        <CheckBox IsChecked="{Binding Done, Mode=OneWay}" Click="OnDoneWhenToggle" Tag="{Binding Index}" Margin="0,1">
+                                            <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="{x:Static app:TextSize.Body}" />
+                                        </CheckBox>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                        <!-- What else is about this task: its goal and person, the decisions, calls and commitments naming it. -->
+                        <StackPanel x:Name="LinkedPanel" Margin="0,14,0,0" IsVisible="False">
+                            <TextBlock Text="COLLEGATI" Classes="overline" Margin="0,0,0,4" />
+                            <ItemsControl x:Name="LinkedList" ItemTemplate="{StaticResource AttentionRowTemplate}" />
+                        </StackPanel>
                         <StackPanel IsVisible="{Binding HasDetails}" Margin="0,14,0,0">
                             <TextBlock Text="DETTAGLI" Classes="overline" Margin="0,0,0,2" />
                             <chat:MarkdownView Markdown="{Binding DetailsMarkdown}" Loaded="OnMarkdownLoaded" />
@@ -1830,7 +2044,7 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="core:TimelineEvent">
                                         <DockPanel Margin="0,1">
-                                            <TextBlock DockPanel.Dock="Left" Width="52" Text="{Binding Date, StringFormat='{}{0:d MMM}'}" Classes="muted" FontSize="{x:Static app:TextSize.Small}" />
+                                            <TextBlock DockPanel.Dock="Left" Width="52" Text="{Binding Date, StringFormat='{}{0:d MMM}', ConverterCulture={x:Static p:Cultures.Italian}}" Classes="muted" FontSize="{x:Static app:TextSize.Small}" />
                                             <TextBlock DockPanel.Dock="Left" Width="22" Text="{Binding Icon}" FontSize="{x:Static app:TextSize.Body}" />
                                             <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="{x:Static app:TextSize.Body}" />
                                         </DockPanel>
@@ -1884,27 +2098,74 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                         </StackPanel>
-
-                        <TextBlock Text="VOCE" Classes="overline" Margin="0,14,0,6" />
-                        <WrapPanel>
-                            <Button Classes="small" Click="OnEditCardClick" Margin="0,0,6,6">
-                                <chat:IconLabel Label="✏ Modifica" />
-                            </Button>
-                            <Button x:Name="CardManualTestsButton" Classes="small" Click="OnCardManualTestsClick" Margin="0,0,6,6" IsVisible="False" />
-                            <Button Classes="small" Content="Apri in Obsidian" Click="OnOpenCardNoteClick" Margin="0,0,6,6" />
-                            <Button x:Name="CardIssueButton" Classes="small" Click="OnCardIssueClick" Margin="0,0,6,6" IsVisible="False" />
-                            <Button Classes="small" Click="OnRemindClick" Margin="0,0,6,6"
-                                    ToolTip.Tip="Scrive [promemoria:: data] nella voce: quel giorno il Buddy te la ripropone in chat">
-                                <chat:IconLabel Label="🔔 Ricordamelo…" />
-                            </Button>
-                            <Button Classes="small" Click="OnCardPersonClick" Margin="0,0,6,6"
-                                    ToolTip.Tip="Scrive [chi:: nome] nella voce: la persona da cui dipende o da sentire. Il Buddy te la ricorda, con i consigli della pagina Persone">
-                                <chat:IconLabel Label="👤 Chi…" />
-                            </Button>
-                            <Button Classes="small danger" Click="OnDeleteCardClick" Margin="0,0,6,6">
+                        <WrapPanel Margin="0,18,0,0">
+                            <Button Classes="small danger" Click="OnDeleteCardClick" >
                                 <chat:IconLabel Label="🗑 Elimina" />
                             </Button>
                         </WrapPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <!-- A card of Decisioni, Glossario or Obiettivi opened on the side: all of it, its buttons, its task and its note. -->
+        <Border x:Name="PageDetail" Grid.Column="2" Width="400" IsVisible="False" Background="{DynamicResource InputBack}"
+                BorderBrush="{DynamicResource Hairline}" BorderThickness="1,0,0,0">
+            <DockPanel Margin="20,16,20,16" x:DataType="p:PageCard">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                    <Button DockPanel.Dock="Right" Classes="link" FontSize="{x:Static app:TextSize.Heading}" Click="OnClosePageDetailClick" ToolTip.Tip="Chiudi (Esc)">
+                        <chat:IconLabel Label="✕" />
+                    </Button>
+                    <Border Width="28" Height="4" CornerRadius="2" Background="{Binding AccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                </DockPanel>
+                <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel>
+                        <SelectableTextBlock Text="{Binding Title}" FontSize="{x:Static app:TextSize.Title}" FontWeight="Bold" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Subtitle}" IsVisible="{Binding HasSubtitle}" Classes="muted" FontSize="{x:Static app:TextSize.Body}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                        <ItemsControl ItemsSource="{Binding Chips}" IsVisible="{Binding HasChips}" Margin="0,8,0,0" ItemTemplate="{StaticResource ChipTemplate}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </ItemsControl>
+                        <ItemsControl ItemsSource="{Binding Actions}" IsVisible="{Binding HasActions}" Margin="0,12,0,0">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="p:PageCardAction">
+                                    <Button Classes="small" Margin="0,0,6,6" Click="OnPageCardActionClick" ToolTip.Tip="{Binding Tip}">
+                                        <chat:IconLabel Label="{Binding Label}" />
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <WrapPanel Margin="0,4,0,0">
+                            <Button Classes="small" Margin="0,0,6,6" IsVisible="{Binding HasTaskId}" Click="OnPageDetailTaskClick">
+                                <chat:IconLabel Label="📋 Apri il task" />
+                            </Button>
+                            <Button Classes="small" Margin="0,0,6,6" IsVisible="{Binding HasNote}" Click="OnPageDetailNoteClick" ToolTip.Tip="{Binding Target}">
+                                <chat:IconLabel Label="📖 Apri la nota" />
+                            </Button>
+                        </WrapPanel>
+                        <StackPanel IsVisible="{Binding HasChecks}" Margin="0,12,0,0">
+                            <TextBlock Text="AZIONI" Classes="overline" Margin="0,0,0,4" />
+                            <ItemsControl ItemsSource="{Binding Checks}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="p:PanelCheck">
+                                        <CheckBox IsChecked="{Binding Done, Mode=OneWay}" Click="OnPanelCheckClick" Margin="0,1">
+                                            <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="{x:Static app:TextSize.Body}" />
+                                        </CheckBox>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                        <Border Classes="inset" IsVisible="{Binding HasPanelText}" Margin="0,12,0,0">
+                            <chat:MarkdownView Markdown="{Binding PanelText}" Loaded="OnMarkdownLoaded" />
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </DockPanel>

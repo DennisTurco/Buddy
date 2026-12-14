@@ -52,11 +52,17 @@ public partial class ProjectWindow
         var activity = WeekActivity.Collect(said, CallTranscripts.List(_vault), Episodes.Read(Episodes.PathFor(_settings)), monday, sunday);
         var week = new StringBuilder(); // the week as shown, for the recap
 
+        var sessions = WorkTimer.Sessions(monday, sunday);
         var cards = new List<PageCard>();
         for (var day = monday; day <= sunday; day = day.AddDays(1))
         {
             var chips = new List<Chip>();
             var body = new StringBuilder();
+            if (sessions.Where(s => s.Day == day).Sum(s => s.Minutes) is var worked and > 0)
+            {
+                chips.Add(new Chip("⏱ " + WorkTimer.Format(TimeSpan.FromMinutes(worked)), ChipKind.Plain));
+            }
+
             foreach (var person in people.Where(p => p.LastContact == day))
             {
                 chips.Add(new Chip($"👥 {(person.Nicknames.Count > 0 ? person.Nicknames[0] : person.Name)}", ChipKind.Plain));
@@ -112,6 +118,19 @@ public partial class ProjectWindow
                     .AppendLine(string.Join(" · ", chips.Select(c => c.Text)))
                     .AppendLine(body.ToString().TrimEnd()).AppendLine();
             }
+        }
+
+        // Where the measured time went: one card, per tag, before the days.
+        if (sessions.Count > 0)
+        {
+            var total = sessions.Sum(s => s.Minutes);
+            var byTag = WorkTimer.ByTag(sessions);
+            var byTask = sessions.GroupBy(s => s.Id).Select(g => (Id: g.Key, Minutes: g.Sum(s => s.Minutes))).OrderByDescending(x => x.Minutes).Take(5);
+            cards.Insert(0, new PageCard("⏱ Tempo misurato col timer", WorkTimer.Format(TimeSpan.FromMinutes(total)) + " nella settimana",
+                byTag.Select(t => new Chip($"{t.Tag} {WorkTimer.Format(TimeSpan.FromMinutes(t.Minutes))}", ChipKind.Plain)).ToList(),
+                "Per task: " + string.Join(" · ", byTask.Select(x => $"{x.Id} {WorkTimer.Format(TimeSpan.FromMinutes(x.Minutes))}"))
+                + "\n\n*Un task con più tag conta per ciascuno.*", null, "#E8B04B"));
+            week.Insert(0, $"Tempo misurato: {WorkTimer.Format(TimeSpan.FromMinutes(total))} ({string.Join(", ", byTag.Select(t => $"{t.Tag} {WorkTimer.Format(TimeSpan.FromMinutes(t.Minutes))}"))})\n\n");
         }
 
         var weekCost = spending.Where(d => d.Key >= monday && d.Key <= sunday).Sum(d => d.Value.Cost);

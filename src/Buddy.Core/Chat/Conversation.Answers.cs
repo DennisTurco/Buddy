@@ -97,7 +97,7 @@ public sealed partial class Conversation
             : rest.Length > 0 ? $"{template.Text}\n\n{rest}" : template.Text;
     }
 
-    /// <summary>"/modelli": lists them; "/modelli nome = testo" adds (or replaces) one; "/modelli -nome" removes it.</summary>
+    /// <summary>"/scorciatoie" (once /modelli): lists them; "/modelli nome = testo" adds (or replaces) one; "/modelli -nome" removes it.</summary>
     private void TemplatesCommand(string input, string argument)
     {
         var list = _options.Value.Assistant.Templates;
@@ -115,7 +115,7 @@ public sealed partial class Conversation
             var (name, text) = (argument.Split('=', 2)[0].Trim().TrimStart('/').ToLowerInvariant(), argument.Split('=', 2)[1].Trim());
             if (name.Length == 0 || name.Contains(' ') || text.Length == 0)
             {
-                Instant(input, "Scrivi `/modelli nome = testo` (il nome senza spazi; nel testo `{testo}` è quello che scriverai dopo il comando).");
+                Instant(input, "Scrivi `/scorciatoie nome = testo` (il nome senza spazi; nel testo `{testo}` è quello che scriverai dopo il comando).");
                 return;
             }
 
@@ -134,9 +134,9 @@ public sealed partial class Conversation
 
         var templates = Templates;
         Instant(input, templates.Count == 0
-            ? "Nessun modello di richiesta. Creane uno: `/modelli stack = Spiegami questo stack trace e la causa probabile: {testo}`, poi usalo con `/stack …`."
+            ? "Nessun modello di richiesta. Creane una: `/scorciatoie stack = Spiegami questo stack trace e la causa probabile: {testo}`, poi usalo con `/stack …`."
             : "**I tuoi modelli di richiesta**\n\n" + string.Join('\n', templates.Select(t => $"- `/{t.Name}` → {t.Text}"))
-              + "\n\nAggiungi con `/modelli nome = testo`, togli con `/modelli -nome`.");
+              + "\n\nAggiungi con `/scorciatoie nome = testo`, togli con `/scorciatoie -nome`.");
     }
 
     /// <summary>A suggestion of the buddy with buttons (each sends its command), e.g. "passo a Sonnet?" [Sì].</summary>

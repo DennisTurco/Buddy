@@ -5,8 +5,8 @@ using Buddy.Core.Vault;
 namespace Buddy.App.Project;
 
 /// <summary>
-/// 🏢 Azienda: the company the project belongs to (its shared notes folder) at a glance — its projects with their tasks,
-/// its goals with their progress, the commitments still open in any of its projects, its latest calls, its people and its
+/// 🏢 Azienda, a tab of Obiettivi: the company the project belongs to (its shared notes folder) at a glance — its
+/// projects with their tasks, how its goals are doing (the details in the Obiettivi tab), the commitments still open in any of its projects, its latest calls, its people and its
 /// decisions. Shown only when the project has a shared notes folder; each card leads to the page or note with the details.
 /// </summary>
 public partial class ProjectWindow
@@ -74,32 +74,21 @@ public partial class ProjectWindow
             }
 
             var doing = board?.Columns.FirstOrDefault(c => c.Key == "corso")?.Items.Take(3).Select(i => $"- {(i.Id is { } id ? $"**{id}** " : "")}{PlainTitle(i.Title, 90)}").ToList() ?? [];
-            var body = doing.Count > 0 ? "In corso:\n" + string.Join('\n', doing) : board is null ? "_Bacheca non trovata._" : "_Niente in corso._";
+            var body = doing.Count > 0 ? "In corso:\n" + string.Join('\n', doing) : board is null ? "Bacheca non trovata." : "Niente in corso.";
             var current = name == ActiveProjectName;
             cards.Add(new PageCard(name, current ? path : $"{path} · click per aprirlo", chips, NoteLinks.ToMarkdown(body), current ? null : ProjectTarget + name, "#8FB8E8"));
         }
 
-        // The goals, one line each with the progress over all the projects.
+        // The goals are in the Obiettivi tab next to this one, with their tasks: here only how they are doing.
         var goals = CompanyGoals.Load(_settings, _board ?? new ProjectBoard([], [], []), ActiveProjectName);
         if (goals.Count > 0)
         {
-            var body = new StringBuilder();
-            foreach (var g in goals)
-            {
-                body.Append("- **").Append(g.Goal.Name).Append("** · ")
-                    .Append(g.Percent is { } percent ? $"{percent}% ({g.Done.Count}/{g.Done.Count + g.Open.Count} task)" : "nessun task")
-                    .Append(g.Goal.Who.Length > 0 ? $" · {g.Goal.Who}" : "")
-                    .Append(GoalDeadlines.Label(g, today) is { } when ? $" · _{when}_" : "")
-                    .Append(g.Percent is { } now && GoalHistory.Label(GoalHistory.Trend(CompanyGoals.CompanyKey(_settings), g.Goal.Name, today), now) is { } trend ? $" · {trend}" : "")
-                    .Append('\n');
-            }
-
             var idle = goals.Count(g => g.Open.Count == 0);
-            var risky = goals.Count(g => GoalDeadlines.Pace(g, today) is GoalPace.AtRisk or GoalPace.Late);
+            var risky = goals.Where(g => GoalDeadlines.Pace(g, today) is GoalPace.AtRisk or GoalPace.Late).ToList();
             var goalChips = new List<Chip>();
-            if (risky > 0)
+            if (risky.Count > 0)
             {
-                goalChips.Add(new Chip($"{risky} a rischio o scadut{(risky == 1 ? "o" : "i")}", ChipKind.Hot));
+                goalChips.Add(new Chip($"{risky.Count} a rischio o scadut{(risky.Count == 1 ? "o" : "i")}", ChipKind.Hot));
             }
 
             if (idle > 0)
@@ -107,7 +96,10 @@ public partial class ProjectWindow
                 goalChips.Add(new Chip($"{idle} senza task aperti", ChipKind.Warm));
             }
 
-            cards.Add(new PageCard($"Obiettivi ({goals.Count})", "il dettaglio nella pagina Obiettivi", goalChips, body.ToString().TrimEnd(), CompanyGoals.NotePath(_settings), "#F2B544"));
+            var body = risky.Count == 0
+                ? "Nessuno a rischio per la data."
+                : string.Join('\n', risky.Select(g => $"- **{g.Goal.Name}** · {GoalDeadlines.Label(g, today)}"));
+            cards.Add(new PageCard($"Obiettivi ({goals.Count})", "il dettaglio nella scheda Obiettivi · click per aprirla", goalChips, body, ViewTarget + "goals", "#F2B544"));
         }
 
         // The commitments still open, in any project: the late ones first.
@@ -116,20 +108,20 @@ public partial class ProjectWindow
         if (open.Count > 0)
         {
             var late = open.Count(e => e.IsLate(today));
-            var lines = open.Take(10).Select(e => $"- {(e.IsLate(today) ? "**scaduto** · " : e.Due is { } due ? $"entro {due:d MMM} · " : "")}"
-                                                   + $"{e.Who}: {e.Text.Trim()}{(Said.SourceLabel(e) is { Length: > 0 } where ? $" · _{where}_" : "")}");
-            cards.Add(new PageCard($"Impegni aperti ({open.Count})", "di tutti i progetti · spuntali nella pagina Impegni",
+            var lines = open.Take(10).Select(e => $"- {(e.IsLate(today) ? "**scaduto** · " : e.Due is { } due ? $"entro {due.ToString("d MMM", Italian)} · " : "")}"
+                                                   + $"{e.Who}: {PlainTitle(e.Text.Trim(), 140)}{(Said.SourceLabel(e) is { Length: > 0 } where ? $" · {where}" : "")}");
+            cards.Add(new PageCard($"Impegni aperti ({open.Count})", "di tutti i progetti · click per spuntarli in Conversazioni → Impegni",
                 late > 0 ? [new Chip($"{late} scadut{(late == 1 ? "o" : "i")}", ChipKind.Hot)] : [],
-                NoteLinks.ToMarkdown(string.Join('\n', lines) + (open.Count > 10 ? $"\n\n…e altri {open.Count - 10}." : "")), null, "#7FD1AE"));
+                NoteLinks.ToMarkdown(string.Join('\n', lines) + (open.Count > 10 ? $"\n\n…e altri {open.Count - 10}." : "")), ViewTarget + "commitments", "#7FD1AE"));
         }
 
         // The company's calls.
         var calls = CallTranscripts.Shared(_settings);
         if (calls.Count > 0)
         {
-            var lines = calls.Take(5).Select(c => $"- {(c.Date == DateOnly.MinValue ? "" : $"{c.Date:d MMM} · ")}**{c.Title}**"
+            var lines = calls.Take(5).Select(c => $"- {(c.Date == DateOnly.MinValue ? "" : $"{c.Date.ToString("d MMM", Italian)} · ")}**{c.Title}**"
                                                   + (c.OpenActions > 0 ? $" · {c.OpenActions} azion{(c.OpenActions == 1 ? "e" : "i")} da fare" : ""));
-            cards.Add(new PageCard($"Call dell'azienda ({calls.Count})", "aprile nella pagina Trascrizioni", [], string.Join('\n', lines), null, "#6AB7C9"));
+            cards.Add(new PageCard($"Call dell'azienda ({calls.Count})", "click per aprirle in Conversazioni → Trascrizioni", [], string.Join('\n', lines), ViewTarget + "calls", "#6AB7C9"));
         }
 
         // The company's people and its latest decisions.

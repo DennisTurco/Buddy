@@ -270,7 +270,7 @@ public sealed partial class MentorService
             return Task.CompletedTask;
         });
 
-        commands.Add(new ChatCommand("/backup", "copia il diario e le note personali in uno zip", null, CommandGroup.Mentor), _ =>
+        commands.Add(new ChatCommand("/backup", "copia il diario e le note personali in uno zip", null, CommandGroup.Mentor, Hidden: true), _ =>
         {
             try
             {
@@ -287,7 +287,7 @@ public sealed partial class MentorService
             return Task.CompletedTask;
         });
 
-        commands.Add(new ChatCommand("/funzioni", "le funzioni che usi e quelle mai provate", null, CommandGroup.Mentor), _ =>
+        commands.Add(new ChatCommand("/funzioni", "le funzioni che usi e quelle mai provate", null, CommandGroup.Mentor, Hidden: true), _ =>
         {
             _conversation.PostMentor(_usage.Report(DateOnly.FromDateTime(Now)) + "\n\n" + FeedbackLine());
             return Task.CompletedTask;

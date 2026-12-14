@@ -773,10 +773,7 @@
                 </Border>
                 <TextBlock Text="Ciao! Da dove partiamo?" HorizontalAlignment="Center" FontWeight="SemiBold" FontSize="{x:Static app:TextSize.Base}" Foreground="{DynamicResource Ink}" />
                 <WrapPanel HorizontalAlignment="Center">
-                    <Button Classes="secondary" Tag="/oggi" Click="OnStarterClick" Margin="3">
-                        <chat:IconLabel Label="📅 Cosa c'è oggi" IconSize="12" />
-                    </Button>
-                    <Button Classes="secondary" Tag="/stato" Click="OnStarterClick" Margin="3">
+                    <Button Classes="secondary" Tag="/riprendi" Click="OnStarterClick" Margin="3">
                         <chat:IconLabel Label="🧭 A che punto sono" IconSize="12" />
                     </Button>
                     <Button Classes="secondary" Tag="/aiuto" Click="OnStarterClick" Margin="3">

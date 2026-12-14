@@ -109,6 +109,82 @@ public partial class ProjectWindow
         return true;
     }
 
+    // ---- Modifica ---------------------------------------------------------------------------------------------
+
+    /// <summary>"✏ Modifica" on a decision or a term: the line as written follows the prefix (the shared note's for "shared").</summary>
+    private const string EditDecisionAction = "edit:decision:";
+
+    private const string EditSharedDecisionAction = "edit:shared-decision:";
+
+    private const string EditTermAction = "edit:term:";
+
+    private const string EditSharedTermAction = "edit:shared-term:";
+
+    /// <summary>
+    /// "✏ Modifica": the same form as for a new one, filled in; the line is replaced where it is (its date kept). Returns
+    /// false when <paramref name="local"/> is not one of these actions.
+    /// </summary>
+    private async Task<bool> EditEntryAsync(string local)
+    {
+        string? Rest(string prefix) => local.StartsWith(prefix, StringComparison.Ordinal) ? local[prefix.Length..] : null;
+        string? Path(VaultNote? note, bool shared) => note is null ? null
+            : shared ? System.IO.Path.Combine(_settings.SharedNotesPath, note.RelativePath) : FullPath(note.RelativePath);
+
+        if ((Rest(EditDecisionAction) ?? Rest(EditSharedDecisionAction)) is { } raw)
+        {
+            var shared = Rest(EditSharedDecisionAction) is not null;
+            var path = Path(shared ? SharedNoteTitled(Decisions.Note) : NoteTitled(Decisions.Note), shared);
+            if (path is null || Decisions.Parse(raw, _settings.TaskIdPattern).FirstOrDefault() is not { } d)
+            {
+                return true;
+            }
+
+            var values = await Settings.Dialogs.FormAsync(this, "Modifica la decisione",
+                new("Cosa si è deciso", d.What, Required: true, Multiline: true, Height: 90, Prepare: SuggestLinks),
+                new("Perché", d.Why is null or "—" ? "" : d.Why, Multiline: true, Height: 90, Hint: "Il motivo e chi l'ha deciso", Prepare: SuggestLinks),
+                new("Task", d.TaskId ?? "", Hint: "Facoltativo, es. NUSR-2367"),
+                new("Da rivedere il", d.Review?.ToString("yyyy-MM-dd") ?? "", IsDate: true, Hint: "Nessuna data"));
+            if (values is null)
+            {
+                return true;
+            }
+
+            var line = Decisions.Format(d.Date ?? DateOnly.FromDateTime(DateTime.Today), values[0], values[1], values[2].Length > 0 ? values[2].ToUpperInvariant() : null,
+                DateOnly.TryParse(values[3], System.Globalization.CultureInfo.InvariantCulture, out var review) ? review : null);
+            if (await WriteAsync(() => ReplaceLine(path, raw, line)))
+            {
+                AfterEdit();
+            }
+
+            return true;
+        }
+
+        if ((Rest(EditTermAction) ?? Rest(EditSharedTermAction)) is { } termRaw)
+        {
+            var shared = Rest(EditSharedTermAction) is not null;
+            var path = Path(shared ? SharedNoteTitled(Glossary.Note) : NoteTitled(Glossary.Note), shared);
+            if (path is null || Glossary.Parse(termRaw).FirstOrDefault() is not { } t)
+            {
+                return true;
+            }
+
+            var values = await Settings.Dialogs.FormAsync(this, $"Modifica «{t.Term}»",
+                new("Termine", t.Term, Required: true),
+                new("Significato", t.Written, Required: true, Multiline: true, Height: 90, Hint: "Cosa vuol dire qui; anche [[Nota collegata]]", Prepare: SuggestLinks));
+            if (values is not null && await WriteAsync(() => ReplaceLine(path, termRaw, Glossary.Format(values[0], values[1]))))
+            {
+                AfterEdit();
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Replaces a line of a note in place (refused, with a message, if the note changed meanwhile).</summary>
+    private static void ReplaceLine(string path, string oldLine, string newLine) => VaultWriter.ReplaceBlock(path, oldLine, newLine);
+
     private PageContent DecisionsPage(string filter)
     {
         var note = NoteTitled(Decisions.Note);
@@ -118,7 +194,9 @@ public partial class ProjectWindow
         // The company's decisions with the project's, newest first: they bind this project too.
         var all = own.Select(d => (Decision: d, Shared: false)).Concat(shared.Select(d => (Decision: d, Shared: true)))
             .OrderByDescending(x => x.Decision.Date ?? DateOnly.MinValue).ToList();
-        var shown = all.Where(x => filter.Length == 0 || x.Decision.Raw.Contains(filter, StringComparison.CurrentCultureIgnoreCase)).ToList();
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var shown = all.Where(x => filter.Length == 0 || x.Decision.Raw.Contains(filter, StringComparison.CurrentCultureIgnoreCase))
+            .OrderBy(x => x.Decision.IsDue(today) ? 0 : 1).ToList(); // the ones to look at again first
         var cards = shown.Select(x =>
         {
             var d = x.Decision;
@@ -133,15 +211,29 @@ public partial class ProjectWindow
                 chips.Add(new Chip(d.TaskId, ChipKind.Plain));
             }
 
+            if (d.Review is { } review)
+            {
+                chips.Add(d.IsDue(DateOnly.FromDateTime(DateTime.Today))
+                    ? new Chip($"⏰ da rivedere dal {review.ToString("d MMM", Italian)}", ChipKind.Hot)
+                    : new Chip($"⏰ si rivede il {review.ToString("d MMM yyyy", Italian)}", ChipKind.Plain));
+            }
+
+            // A short title; when the decision is longer, the text goes on from where the title stops (not said twice).
+            var title = PlainTitle(d.What, 90);
+            var whole = PlainTitle(d.What, int.MaxValue);
+            var rest = title.EndsWith('…') && whole.Length >= title.Length - 1 ? "…" + whole[(title.Length - 1)..].TrimStart() + "\n\n" : "";
             return new PageCard(
-                PlainTitle(d.What, 140),
+                title,
                 d.Date?.ToString("d MMMM yyyy", Italian),
                 chips,
-                NoteLinks.ToMarkdown((PlainTitle(d.What, 140).EndsWith('…') ? d.What + "\n\n" : "") + (d.Why is null ? "" : $"**Perché:** {d.Why}")),
+                NoteLinks.ToMarkdown(rest + (d.Why is null ? "" : $"**Perché:** {d.Why}")),
                 x.Shared ? null : note?.RelativePath,
                 "#F2B544")
             {
-                Actions = x.Shared || !SharedNotes.Has(_settings) ? [] : [MoveToSharedButton(MoveDecisionAction + d.Raw, "la decisione")],
+                OpensPanel = true,
+                TaskId = d.TaskId,
+                Actions = new[] { new PageCardAction("✏ Modifica", "Cambia cosa, perché, task o quando rivederla", "") { Local = (x.Shared ? EditSharedDecisionAction : EditDecisionAction) + d.Raw } }
+                    .Concat(x.Shared || !SharedNotes.Has(_settings) ? [] : [MoveToSharedButton(MoveDecisionAction + d.Raw, "la decisione")]).ToList(),
             };
         }).ToList();
         var tasks = all.Where(x => x.Decision.TaskId is not null).Select(x => x.Decision.TaskId).Distinct().Count();
@@ -159,9 +251,10 @@ public partial class ProjectWindow
         var values = await Settings.Dialogs.FormAsync(this, "Registra una decisione",
             new Settings.Dialogs.Field[]
             {
-                new("Cosa si è deciso", Required: true, Multiline: true),
-                new("Perché (il motivo, chi l'ha deciso)", Multiline: true),
-                new("Task (es. NUSR-2367, facoltativo)", task),
+                new("Cosa si è deciso", Required: true, Multiline: true, Height: 90, Hint: "Una frase: la scelta, non la discussione", Prepare: SuggestLinks),
+                new("Perché", Multiline: true, Height: 90, Hint: "Il motivo e chi l'ha deciso", Prepare: SuggestLinks),
+                new("Task", task, Hint: "Facoltativo, es. NUSR-2367"),
+                new("Da rivedere il", IsDate: true, Hint: "Facoltativo: per una scelta fatta «per ora»"),
                 ScopeField()!,
             }.Where(f => f is not null).ToArray());
         if (values is null)
@@ -169,8 +262,9 @@ public partial class ProjectWindow
             return;
         }
 
-        var line = Decisions.Format(DateOnly.FromDateTime(DateTime.Today), values[0], values[1], values[2].Length > 0 ? values[2].ToUpperInvariant() : null);
-        var path = values.Length > 3 && values[3] == SharedScope ? SharedNotes.NewPath(_settings.SharedNotesPath, Decisions.Note)
+        var line = Decisions.Format(DateOnly.FromDateTime(DateTime.Today), values[0], values[1], values[2].Length > 0 ? values[2].ToUpperInvariant() : null,
+            DateOnly.TryParse(values[3], System.Globalization.CultureInfo.InvariantCulture, out var review) ? review : null);
+        var path = values.Length > 4 && values[4] == SharedScope ? SharedNotes.NewPath(_settings.SharedNotesPath, Decisions.Note)
             : NoteTitled(Decisions.Note) is { } note ? FullPath(note.RelativePath) : FullPath(Decisions.Note + ".md");
         if (await WriteAsync(() =>
             {
@@ -211,7 +305,9 @@ public partial class ProjectWindow
                 var target = t.Links.Select(NoteTitled).OfType<VaultNote>().FirstOrDefault()?.RelativePath ?? (shared.Contains(t) ? null : note?.RelativePath);
                 return new PageCard(t.Term, null, chips, NoteLinks.ToMarkdown(markdown), target, "#7FD1AE")
                 {
-                    Actions = shared.Contains(t) || !SharedNotes.Has(_settings) ? [] : [MoveToSharedButton(MoveTermAction + t.Term, "il termine")],
+                    OpensPanel = true,
+                    Actions = new[] { new PageCardAction("✏ Modifica", "Cambia il termine o il suo significato", "") { Local = (shared.Contains(t) ? EditSharedTermAction : EditTermAction) + t.Raw } }
+                        .Concat(shared.Contains(t) || !SharedNotes.Has(_settings) ? [] : [MoveToSharedButton(MoveTermAction + t.Term, "il termine")]).ToList(),
                 };
             }).ToList();
         return new PageContent(
@@ -227,8 +323,8 @@ public partial class ProjectWindow
         var values = await Settings.Dialogs.FormAsync(this, "Nuovo termine del glossario",
             new Settings.Dialogs.Field[]
             {
-                new("Termine", Required: true),
-                new("Significato (anche [[Nota collegata]])", Required: true, Multiline: true),
+                new("Termine", Required: true, Hint: "Come lo si dice in riunione"),
+                new("Significato", Required: true, Multiline: true, Height: 90, Hint: "Cosa vuol dire qui; anche [[Nota collegata]]", Prepare: SuggestLinks),
                 ScopeField()!,
             }.Where(f => f is not null).ToArray());
         if (values is null)

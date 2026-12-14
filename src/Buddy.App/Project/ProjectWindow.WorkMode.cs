@@ -60,7 +60,6 @@ public partial class ProjectWindow
     {
         var strategy = WorkModes.Normalize(_settings.WorkMode) == WorkModes.Strategy;
         StrategyPanel.IsVisible = strategy;
-        OverviewTop.IsVisible = !strategy;
         ChecksPanel.IsVisible = !strategy;
         if (strategy)
         {

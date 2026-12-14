@@ -154,7 +154,7 @@ public partial class ChatView
         Input.PlaceholderText = _conversation.HasPendingReply
             ? "Rispondi al mentore… (o /salta)"
             : _conversation.ShowingSide
-                ? "Chiacchiere col mentore… (/chiacchiera, /pillola, /ripasso)"
+                ? "Chiacchiere col mentore… (/chiacchiera, /pillola)"
             : _conversation.Mode == ChatMode.Claude
                 ? $"Scrivi a Claude ({Conversation.ClaudeModelLabel(_conversation.ClaudeModel).ToLowerInvariant()}{(cost.Length > 0 ? $", {cost}" : "")})… (/aiuto)"
                 : "Scrivi… (/aiuto per i comandi)";

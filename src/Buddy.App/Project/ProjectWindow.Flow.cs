@@ -34,6 +34,24 @@ public partial class ProjectWindow
         var today = DateOnly.FromDateTime(DateTime.Today);
         var charts = new List<Control>();
 
+        // New and closed week by week (it was on the Panoramica).
+        var weeks = Activity.Weeks(board, today);
+        if (weeks.Any(w => w.Added + w.Closed > 0))
+        {
+            var added = Color.Parse("#B99BF5");
+            var closedColor = Color.Parse("#5FBF77");
+            charts.Add(ChartPanels.Panel("Nuove e chiuse, ultime 8 settimane",
+                $"{weeks.Sum(w => w.Added)} voci nuove · {weeks.Sum(w => w.Closed)} task chiusi",
+                new ColumnChart
+                {
+                    Labels = weeks.Select(w => w.Label).ToList(),
+                    Columns = weeks.Select(w => (IReadOnlyList<ColumnPart>)[new ColumnPart(w.Added, added), new ColumnPart(w.Closed, closedColor)]).ToList(),
+                    Highlight = weeks.FindIndex(w => w.IsCurrent) is var current and >= 0 ? current : null,
+                    Height = 170,
+                },
+                [("nuove", added, false), ("chiuse", closedColor, false)]));
+        }
+
         // Aging: every open column, its items split by age.
         var aging = FlowStats.Aging(board, today);
         var columns = FlowStats.OpenColumns.Where(c => aging.Any(a => a.ColumnKey == c)).ToList();
@@ -106,8 +124,12 @@ public partial class ProjectWindow
                     <= 1.25 => $"In mediana le stime tengono ({Format(overrun)}×)",
                     _ => $"In mediana un task dura {Format(overrun)} volte la stima",
                 };
+                // With the timer ([tempo::]) the hours really worked, not the days elapsed.
+                var worked = WorkTimer.Precision(board) is { } precision
+                    ? $" Con il timer, sulle ore lavorate di {precision.Count} task: {WorkTimer.RatioText(precision.Ratio)} rispetto alla stima."
+                    : "";
                 charts.Add(ChartPanels.Panel("Stima contro realtà",
-                    $"{verdict}, su {estimated.Count} task stimati. Conta i giorni lavorativi trascorsi (8 h l'uno): attese e revisioni comprese, non solo le ore di lavoro.",
+                    $"{verdict}, su {estimated.Count} task stimati. Conta i giorni lavorativi trascorsi (8 h l'uno): attese e revisioni comprese, non solo le ore di lavoro.{worked}",
                     new ScatterChart
                     {
                         Points = estimated.Select(t => new ScatterPoint(t.EstimateHours!.Value, t.Workdays,

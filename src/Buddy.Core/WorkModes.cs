@@ -3,7 +3,7 @@ namespace Buddy.Core;
 /// <summary>
 /// How the project is looked at (<see cref="BuddySettings.WorkMode"/>): everything; the strategy, that is goals,
 /// decisions, people and agreements, to reason about why and where to; or the execution, that is the flow of tasks,
-/// tests and PRs, to get things done. A mode only chooses what is in sight: the hidden pages stay reachable with
+/// tests and the costs, to get things done. A mode only chooses what is in sight: the hidden pages stay reachable with
 /// Ctrl+K and every command still works. In strategy Claude also answers as a partner on the strategy.
 /// </summary>
 public static class WorkModes
@@ -22,7 +22,7 @@ public static class WorkModes
     /// <summary>The project window's pages of the execution (your own pages are always shown).</summary>
     public static readonly IReadOnlySet<string> ExecutionPages = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "overview", "board", "archive", "manualtests", "webtests", "notes", "week", "flow", "costs", "prs", "aichanges",
+        "overview", "board", "archive", "manualtests", "webtests", "notes", "week", "flow", "costs", "aichanges",
         "features",
     };
 
@@ -53,7 +53,7 @@ public static class WorkModes
     public static string Announcement(string? mode) => Normalize(mode) switch
     {
         Strategy => "🧭 Modalità strategia: nel progetto vedi obiettivi, decisioni, persone e accordi; Claude ragiona con te su priorità, alternative e rischi invece che sul codice.",
-        Execution => "⚙ Modalità operativa: nel progetto vedi il flusso dei task, i test e le PR.",
+        Execution => "⚙ Modalità operativa: nel progetto vedi il flusso dei task, i test e i costi.",
         _ => "Modalità completa: nel progetto vedi di nuovo tutte le pagine.",
     };
 

@@ -63,7 +63,7 @@ public static partial class Said
         # Registro
 
         Le cose dette tra colleghi: informazioni, accordi, impegni (chi deve fare cosa ed entro quando) e decisioni.
-        Le scrive il Buddy (/detto, /accordo, /impegno o la pagina 📒 Registro); si possono scrivere anche a mano, una riga per voce:
+        Le scrive il Buddy (/registro in chat o la pagina 💬 Conversazioni → Registro); si possono scrivere anche a mano, una riga per voce:
         `- [ ] 2026-11-24 · Tony · impegno · mandare i sinonimi [entro:: 2026-11-28] [tema:: CleanEnergy]` (la casella solo per gli impegni).
         Quelle delle call restano nelle loro note in Trascrizioni/: il Buddy le legge insieme a queste.
 

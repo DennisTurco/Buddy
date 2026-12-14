@@ -980,6 +980,8 @@ public class PagesAndPaletteTests
 
             Assert.That(cards.Single(c => c.Title == "shard.it").Target, Is.EqualTo("project:shard.it"), "a click opens the other project");
             Assert.That(cards.Single(c => c.Title == "GestioPro").Target, Is.Null);
+            Assert.That(cards.Single(c => c.Title == "Obiettivi (1)").Target, Is.EqualTo("view:goals"), "the goals' details are in the tab next door");
+            Assert.That(window.PageTabsBar.IsVisible, Is.True, "Azienda is a tab of Obiettivi");
 
             string? toClaude = null;
             window.ClaudeRequested += request => toClaude = request;
@@ -1003,7 +1005,7 @@ public class PagesAndPaletteTests
             window.ShowView("decisions");
             await Settle();
             var decision = (window.PageCards.ItemsSource as IEnumerable<PageCard>)!.Single();
-            Assert.That(decision.Actions.Select(a => a.Label), Is.EqualTo(new[] { "↗ Sposta in comune" }));
+            Assert.That(decision.Actions.Select(a => a.Label), Is.EqualTo(new[] { "✏ Modifica", "↗ Sposta in comune" }));
         }
         finally
         {

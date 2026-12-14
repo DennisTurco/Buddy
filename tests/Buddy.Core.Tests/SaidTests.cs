@@ -140,6 +140,27 @@ public class SaidTests
     }
 
     [Test]
+    public async Task Registro_writes_and_lists_and_the_old_names_still_run_unsuggested()
+    {
+        var settings = new BuddySettings { ProjectPath = _project, Mentor = { UserName = "Dennis" } };
+        var conversation = ModelCommandTests.Create(settings);
+
+        await conversation.SendAsync("/registro impegno io: scrivere a Emiliano entro venerdì");
+        await conversation.SendAsync("/registro detto Mimmo: i test in PROD li decide lui");
+        await conversation.SendAsync("/impegno Tony: mandarmi i sinonimi entro venerdì");
+        var registry = File.ReadAllText(Said.PathFor(_project));
+        Assert.That(registry, Does.Contain("scrivere a Emiliano").And.Contain("i test in PROD").And.Contain("mandarmi i sinonimi"));
+
+        await conversation.SendAsync("/registro");
+        var answer = conversation.Entries.Last().Text;
+        Assert.That(answer, Does.Contain("**Tocca a te**").And.Contain("/registro impegno"), "the open commitments, then how to write");
+
+        var shown = conversation.Commands.All.Select(c => c.Name).ToList();
+        Assert.That(shown, Does.Contain("/registro"));
+        Assert.That(shown, Does.Not.Contain("/detto").And.Not.Contain("/impegno").And.Not.Contain("/impegni").And.Not.Contain("/chiedi"));
+    }
+
+    [Test]
     public void The_question_picks_what_was_said_by_the_people_and_on_the_words_it_names()
     {
         var people = People.Parse(File.ReadAllText(Path.Combine(_project, "Persone.md")));

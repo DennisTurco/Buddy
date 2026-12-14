@@ -42,7 +42,7 @@ public sealed partial class MentorService
             _conversation.SetThinking(false);
             if (!result.Success || ProfileReports.Parse(result.Text, today) is not { } report)
             {
-                _conversation.PostMentor("Non sono riuscito a preparare il resoconto" + (result.Success ? "." : $": {result.Text}") + " Riprova con `/resoconto`.");
+                _conversation.PostMentor("Non sono riuscito a preparare il resoconto" + (result.Success ? "." : $": {result.Text}") + " Riprova con `/andamento profilo`.");
                 return;
             }
 

@@ -166,6 +166,7 @@ public sealed partial class MentorService : IDisposable
 
             PostGuideNudge();
             PostReminders();
+            PostDeadlines();
             OfferPrivatePeople(); // privacy, so also in simple mode
             if (!_settings.Assistant.SimpleMode)
             {

@@ -37,7 +37,7 @@ public static class VaultHealth
         {
             var where = fact.Section.Length > 0 ? $"{fact.Section}: " : "";
             issues.Add(new HealthIssue("🕰",
-                $"Da riconfermare in {Path.GetFileNameWithoutExtension(fact.Note)}: {where}{Short(fact.Text)} ({fact.Source} {fact.Date:yyyy-MM-dd}, {today.DayNumber - fact.Date.DayNumber} giorni fa · /controlla-fatti)",
+                $"Da riconfermare in {Path.GetFileNameWithoutExtension(fact.Note)}: {where}{Short(fact.Text)} ({fact.Source} {fact.Date:yyyy-MM-dd}, {today.DayNumber - fact.Date.DayNumber} giorni fa · /ricorda controlla)",
                 fact.Note));
         }
 

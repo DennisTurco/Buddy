@@ -56,7 +56,7 @@ public static partial class SkillsMap
         var weak = topics.Where(t => t.Score is < 0.6).Select(t => t.Topic).ToList();
         if (weak.Count > 0)
         {
-            sb.AppendLine().AppendLine($"Da riprendere: **{string.Join(", ", weak)}** (`/ripasso` ne propone uno).");
+            sb.AppendLine().AppendLine($"Da riprendere: **{string.Join(", ", weak)}** (`/pillola ripasso` ne propone uno).");
         }
 
         return sb.ToString().TrimEnd();

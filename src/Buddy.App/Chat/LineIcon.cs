@@ -84,10 +84,12 @@ public static class Icons
         ["⬇"] = "IconDownload", ["🧪"] = "IconFlask", ["📄"] = "IconFile", ["✏"] = "IconEdit", ["■"] = "IconStop",
         ["🧠"] = "IconAsk", ["▶"] = "IconPlay", ["🗑"] = "IconTrash", ["🕸"] = "IconGraph", ["☐"] = "IconCheckbox",
         ["❝"] = "IconQuote", ["🔗"] = "IconLink", ["▦"] = "IconTable", ["👁"] = "IconEye", ["↻"] = "IconRefresh",
-        ["🔔"] = "IconBell", ["🗂"] = "IconInbox", ["🛠"] = "IconWrench", ["🧭"] = "IconCompass", ["🚫"] = "IconBan",
+        ["🔥"] = "IconFlame", ["🔔"] = "IconBell", ["🗂"] = "IconInbox", ["🛠"] = "IconWrench", ["🧭"] = "IconCompass", ["🚫"] = "IconBan",
         ["🤔"] = "IconHelp", ["✅"] = "IconCheckCircle", ["🌐"] = "IconGlobe", ["🔁"] = "IconRepeat", ["✚"] = "IconPlus",
         ["↗"] = "IconExternal", ["📝"] = "IconNote", ["✕"] = "IconClose", ["📌"] = "IconPin", ["💾"] = "IconSave",
         ["⟳"] = "IconRefresh", ["↶"] = "IconUndo", ["↓"] = "IconArrowDown", ["↑"] = "IconArrowUp",
+        ["✓"] = "IconCheck", ["🗣"] = "IconChat", ["🏷"] = "IconTag", ["➡"] = "IconArrowRight",
+        ["🔒"] = "IconLock", ["⏹"] = "IconStop", ["⧉"] = "IconCopy", ["⛃"] = "IconFilter", ["☀"] = "IconSun", ["🌙"] = "IconMoon", ["📂"] = "IconFolder", ["🧹"] = "IconSparkles", ["↩"] = "IconUndo",
 
         // The pages of the project window and the headings of its panels.
         ["🏠"] = "IconHome", ["📋"] = "IconBoard", ["🗄"] = "IconArchive", ["📚"] = "IconBook", ["📖"] = "IconBookOpen",

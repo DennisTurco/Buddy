@@ -13,6 +13,25 @@ public partial class ProjectWindow
     /// <summary>The project's people and the shared ones (the company's, in the shared notes folder), read now.</summary>
     private PeopleBook LoadPeople() => PeopleBook.Load(_vault, _settings);
 
+    /// <summary>The names and nicknames of the Persone page, for the suggestions under a field.</summary>
+    private IReadOnlyList<string> PeopleNames() =>
+        LoadPeople().All.SelectMany(p => p.Nicknames.Prepend(p.Name)).Distinct(StringComparer.CurrentCultureIgnoreCase).ToList();
+
+    /// <summary>The titles of the project's notes, for "[[" in a field.</summary>
+    private IReadOnlyList<string> NoteTitles() =>
+        _vault.Notes.Select(n => n.Title).Distinct(StringComparer.CurrentCultureIgnoreCase).OrderBy(t => t, StringComparer.CurrentCultureIgnoreCase).ToList();
+
+    /// <summary>The types written on the board's cards ([tipo:: …]), for the card form.</summary>
+    private IReadOnlyList<string> CardTypes() =>
+        (_board?.Columns ?? []).SelectMany(c => c.Items).Select(i => i.Field("tipo", "type")).OfType<string>()
+            .Where(t => t.Trim().Length > 0).Distinct(StringComparer.CurrentCultureIgnoreCase).ToList();
+
+    /// <summary>A field where a person's name is written: the Persone page's names suggested while typing.</summary>
+    private void SuggestPeople(Avalonia.Controls.TextBox box) => Completion.Attach(box, PeopleNames(), null);
+
+    /// <summary>A text field: after "[[" the notes' titles suggested, so the link is right.</summary>
+    private void SuggestLinks(Avalonia.Controls.TextBox box) => Completion.Attach(box, null, NoteTitles());
+
     private PageContent PeoplePage(string filter)
     {
         var note = NoteTitled(People.Note);
@@ -153,7 +172,11 @@ public partial class ProjectWindow
                 return new PageCard(p.Display, p.Role.Length > 0 ? p.Role : null, chips, NoteLinks.ToMarkdown(body.ToString().TrimEnd()),
                     PersonTarget + p.Name, "#E39BC4")
                 {
-                    Actions = [new PageCardAction("🧠 Cosa ci siamo detti", $"Claude riassume cosa ti sei detto con {p.Name}: accordi, impegni aperti, decisioni, con le fonti",
+                    OpensPanel = true,
+                    Actions = [new PageCardAction("✏ Modifica", $"La scheda di {p.Name}", "") { Local = PersonEditAction + p.Name },
+                        new PageCardAction("👤 Sentita oggi", $"Segna che hai sentito {p.Name} oggi", "") { Local = PersonHeardAction + p.Name },
+                        new PageCardAction("🗣 Prepara una conversazione", $"Claude ti aiuta a preparare cosa dire a {p.Name}", "") { Local = ChatCommandAction + "/prepara " + (p.Nicknames.Count > 0 ? p.Nicknames[0] : p.Name) },
+                        new PageCardAction("🧠 Cosa ci siamo detti", $"Claude riassume cosa ti sei detto con {p.Name}: accordi, impegni aperti, decisioni, con le fonti",
                         Buddy.Core.Vault.SaidQuery.Prompt($"Cosa ci siamo detti con {p.Name}? Accordi, impegni aperti (suoi e miei), decisioni e cose utili da ricordare, dalla più recente.",
                             said, CallTranscripts.WithShared(_vault, _settings), people, _settings.Mentor.UserName, _settings.ProjectPath, today)),
                         new PageCardAction("🏷 Alias…", $"Aggiungi altri nomi con cui compare {p.Name}: soprannomi, utente GitHub, nickname", "") { Local = PersonAliasAction + p.Name },
@@ -262,14 +285,19 @@ public partial class ProjectWindow
             new Settings.Dialogs.Field("Nome", person?.Name ?? "", Required: true),
             new Settings.Dialogs.Field("Soprannomi e alias (come la chiamate, utente GitHub, nickname…; separati da virgola)", person?.Nicknames ?? ""),
             new Settings.Dialogs.Field("Compito (ruolo nel progetto, es. product owner, DBA, tester)", person?.Role ?? ""),
-            new Settings.Dialogs.Field("Descrizione (di cosa si occupa, per cosa sentirla)", person?.Description ?? "", Multiline: true, Height: 80),
+            new Settings.Dialogs.Field("Descrizione (di cosa si occupa, per cosa sentirla)", person?.Description ?? "", Multiline: true, Height: 80, Prepare: SuggestLinks),
+            new Settings.Dialogs.Field("Sentita l'ultima volta", person?.LastContact?.ToString("yyyy-MM-dd") ?? "", IsDate: true, Hint: "Mai sentita"),
+            // How to work with them: read before a talk, not every time: folded, open when something is written.
             new Settings.Dialogs.Field("Rapporto (cosa serve per lavorarci bene, non un giudizio sulla persona)", person?.Relationship ?? "",
-                Choices: People.Relationships),
+                Choices: People.Relationships, Fold: PersonFold),
             new Settings.Dialogs.Field("Come comunicare (cosa funziona: per iscritto, brevi, con i dati, orari…)", person?.Communication ?? "",
-                Multiline: true, Height: 80),
-            new Settings.Dialogs.Field("Note (quando contattarla, cosa chiederle; Ctrl+Invio per salvare)", person?.Notes ?? "", Multiline: true, Height: 100));
-        return values is null ? null : new PersonFields(values[0], values[1], values[2], values[3], values[6], values[4], values[5], person?.LastContact);
+                Multiline: true, Height: 80, Fold: PersonFold),
+            new Settings.Dialogs.Field("Note (quando contattarla, cosa chiederle)", person?.Notes ?? "", Multiline: true, Height: 100, Prepare: SuggestLinks, Fold: PersonFold));
+        return values is null ? null : new PersonFields(values[0], values[1], values[2], values[3], values[7], values[5], values[6],
+            DateOnly.TryParse(values[4], System.Globalization.CultureInfo.InvariantCulture, out var heard) ? heard : null);
     }
+
+    private const string PersonFold = "Come lavorarci: rapporto, comunicazione, note";
 
     private async Task NewPersonAsync()
     {
@@ -335,6 +363,11 @@ public partial class ProjectWindow
     private const string PersonAliasAction = "person:alias:";
 
     private const string PersonMergeAction = "person:merge:";
+
+    /// <summary>"✏ Modifica" and "👤 Sentita oggi" in a person's side panel.</summary>
+    private const string PersonEditAction = "person:edit:";
+
+    private const string PersonHeardAction = "person:heard:";
 
     /// <summary>"🏷 Alias…": more names the person goes by, added to their nicknames (so they are recognised and not added again).</summary>
     private async Task AddPersonAliasesAsync(string name)

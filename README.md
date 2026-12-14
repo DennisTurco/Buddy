@@ -61,16 +61,18 @@ Impostazioni → Mentore e voce.
 | Check-out and goals | The evening check-out comes with a **draft of the day** already filled in (tasks closed or in review, commits, the pill, hours at the PC, chats) to correct. `/obiettivi` keeps 2-3 **quarter goals** in Profilo.md; the weekly retro measures the week against them. |
 | Breaks and focus | A break suggestion after long continuous activity at the PC; `/focus [min]` silences the mentor and asks how it went. |
 | Weekly retro | On the chosen day Claude writes `Retro/<year>-W<week>.md` from the diary, the vault and your commits, with one strength and one habit to work on. |
-| Trends | The buddy counts, per week, active hours at the PC, focus blocks, check-ins, pills, reviews, chats, approaches and tasks delegated (/lavora) or done with a guide (/guidami): after three delegated in a week it suggests doing the next with /guidami (`/andamento` shows the last 4 weeks; `/competenze` the skills map from the pills and their reviews). The retro also proposes a **weekly challenge**, a small practical exercise on your code, and checks the next week whether you did it. The retro adds a row to `Andamento.md` (average mood, hours, focus, reviews, whether last week's habit was kept) and compares the week with the previous ones. |
+| Trends | The buddy counts, per week, active hours at the PC, focus blocks, check-ins, pills, reviews, chats, approaches and tasks delegated (/lavora) or done with a guide (/guidami): after three delegated in a week it suggests doing the next with /guidami (`/andamento` shows the last 4 weeks and the skills map from the pills and their reviews). The retro also proposes a **weekly challenge**, a small practical exercise on your code, and checks the next week whether you did it. The retro adds a row to `Andamento.md` (average mood, hours, focus, reviews, whether last week's habit was kept) and compares the week with the previous ones. |
 | Do not disturb | The mentor stays quiet while another app uses the microphone (a call), an app is full screen or presenting, or "do not disturb" is on (see the table above for what each system detects); due messages wait until you are free. Pills, reviews and friendly chats also wait until the chat has been quiet for a while after you worked with Claude or the local model (20 minutes by default, Impostazioni → Mentore). |
-| Daily limit and 👍/👎 | Besides check-in, check-out and the retro, the mentor writes on its own at most 4 times a day (pills, reviews, chats, breaks, task retros, tips; Impostazioni → Mentore, 0 = no limit): the rest waits for tomorrow. Its unasked messages carry 👍/👎; a kind with clearly more 👎 comes half as often. `/andamento` and `/funzioni` show the votes. |
-| Tip of the day | Once a working day, after the check-in, a feature of the buddy you never used, with **Prova**. `/funzioni` lists what you use (commands, skills, project window pages: counts only, in `<data>/usage.json`), what you have not used for 60 days and what you never tried. |
+| Daily limit and 👍/👎 | Besides check-in, check-out and the retro, the mentor writes on its own at most 4 times a day (pills, reviews, chats, breaks, task retros, tips; Impostazioni → Mentore, 0 = no limit): the rest waits for tomorrow. Its unasked messages carry 👍/👎; a kind with clearly more 👎 comes half as often. `/andamento` and `/mentore funzioni` show the votes. |
+| Tip of the day | Once a working day, after the check-in, a feature of the buddy you never used, with **Prova**. `/mentore funzioni` lists what you use (commands, skills, project window pages: counts only, in `<data>/feature-usage.json`), what you have not used for 60 days and what you never tried. |
 | Old episodes | Once a month the mentor proposes removing the episodes older than 12 months (Impostazioni → Mentore; with ↶ Annulla): notes about colleagues should not be kept forever. |
-| Pause and backup | `/mentore pausa [giorni]` silences the mentor for a few days (3 by default, at most 60; `/mentore riprendi` to come back), for holidays or busy weeks. `/backup` zips the journal folder (and the episodes, if they sit in the project) into `<data>/backups`, keeping the last 10: these notes are outside the shared vault, so nothing else keeps a copy. |
+| Pause and backup | `/mentore pausa [giorni]` silences the mentor for a few days (3 by default, at most 60; `/mentore riprendi` to come back), for holidays or busy weeks. `/mentore backup` zips the journal folder (and the episodes, if they sit in the project) into `<data>/backups`, keeping the last 10: these notes are outside the shared vault, so nothing else keeps a copy. |
 
 Your answers are written by Claude (one-shot `claude -p` with a cheap model) into the journal folder only: writing
-elsewhere is denied by the CLI. Commands: `/checkin`, `/checkout`, `/pillola`, `/ripasso`, `/chiacchiera`, `/retro`,
-`/focus`, `/andamento`, `/funzioni`, `/salute`, `/backup`, `/salta`, `/mentore`.
+elsewhere is denied by the CLI. Commands: `/checkin`, `/checkout`, `/pillola [ripasso]`, `/chiacchiera`, `/retro`,
+`/focus`, `/andamento [profilo]`, `/obiettivi`, `/episodio`, `/prepara`, `/ricorda [controlla]`, `/salute`, `/salta`,
+`/mentore [pausa | riprendi | funzioni | backup]`. The older names (`/ripasso`, `/resoconto`, `/competenze`,
+`/controlla-fatti`, `/rifletti`, `/funzioni`, `/backup`) still work when typed, but are no longer suggested.
 
 **Health check.** At startup the buddy checks Ollama and its model, the Claude CLI, the vault, the repository, the
 journal folder, Whisper, `pdftotext`, `gh`, whether you are logged in to Claude and where the private notes are; problems are said once (again only when
@@ -83,7 +85,7 @@ a journal, when the vault or the journal is inside the repository, or when the j
 (OneDrive, Dropbox…).
 
 **Simple mode** (first-run wizard, or Impostazioni, next to *Risposte rapide*): hides the advanced pages of the project window
-(Persone, Episodi, Registro, Impegni, Trascrizioni, Grafo, Flusso, Costi, PR, Test web, Modifiche dell'AI) and leaves the
+(Persone, Episodi, Conversazioni, Grafo, Flusso, Costi, Test web, Modifiche dell'AI) and leaves the
 people commands out of the suggestions (they still work when typed); the mentor does not bring up people.
 
 **🧭 Funzioni** (project window, under Andamento): every feature with how often you used it and **▶ Prova** for the
@@ -157,17 +159,65 @@ the settings window), which overrides them. Window position is kept in `<data>/s
   committed, manual tests to do; `/appunto testo` or **Shift+🎤** puts a line in *To-do Appunti*; `/commit` warns about
   the files you never commit (Impostazioni → *File da non committare*); past the **daily budget** (5 $ by default) the
   buddy offers a lighter model; the model menu has *Scelta automatica* (Haiku for short questions, Opus for /lavora and
-  /analisi); `/log` shows the latest warnings and errors; `/segnala [cosa è successo]` prepares the text of a bug
+  /analisi); `/log` (not suggested) shows the latest warnings and errors; `/segnala [cosa è successo]` prepares the text of a bug
   report (version, system, what is configured, the latest errors) with paths, names, emails and keys taken out, to
   read and paste in an issue: nothing is sent.
   And: **Ctrl+ / Ctrl- / Ctrl+0** (or Ctrl+wheel) change the size of the messages; **📌** pins a message in a strip at
   the top; **💾** saves an answer as a note in one of your pages (Pagine/Da Claude by default); **request templates**:
-  `/modelli nome = testo` (with `{testo}` for what follows), then `/nome …`; `/modelli` lists them.
+  `/scorciatoie nome = testo` (with `{testo}` for what follows), then `/nome …`; `/scorciatoie` lists them (`/modelli` still works).
 - **Bacheca del progetto** (pet or tray menu) — the project window, read from the vault's flow notes:
-  - *Panoramica*: one number per step (with what matters: ⏰ overdue reviews, 🔥 P1, 🔓 unblocked, Claude cost),
-    what needs attention now, *Stato attuale*, last closed tasks;
-  - *Bacheca*: Appunti, Da valutare, Da fare (sorted by priority), In attesa, Da controllare;
-  - *Archivio*: Fatti (total Claude cost, reworks) and Rifiutati;
+  - *Panoramica*, the home: **Da guardare oggi**, one line per thing grouped by why — to review (Da controllare),
+    commitments late or due by tomorrow, the company's and the project's goals at risk or past their date, browser
+    scripts whose last run failed, manual tests to finish on the tasks in review, people a waiting card depends on and
+    not heard for 3 days, tasks past or within 3 days of their *Scadenza*, tasks in progress or waiting unchanged for
+    5 days (*ferma da N giorni*), decisions whose review day has come, overdue evaluations, items no longer waiting,
+    P1, appunti to sort — the first five of each with *+ altri N*; a click opens the card or the page. Some lines settle
+    there: *✓ Fatto* ticks a commitment, *⏰ +7 giorni* postpones an evaluation, *👤 Sentita* marks a person as heard.
+    Above them, the day in one line («Oggi: 2 scadenze, 1 impegno, …»). *☀ Pianifica la giornata* picks three tasks
+    (in progress, then the nearest deadlines, then P1): they get *🎯 oggi* on the board and their own group (kept for
+    the day in Buddy's data folder). *🔓 Sbloccati* lists the tasks whose `[dopo:: …]` were closed in the last week,
+    *🔁 Da ripetere* the closed tasks with `[ripeti:: settimana]` (also `2 settimane`, `mese`, `trimestre`, `anno`)
+    not written again yet: *＋ Ricrea* writes the new one with the next ID and deadline. Hovering a task's line shows
+    its card (column, priority, estimate, deadline, Fatto quando). *📄 Esporta* saves the project's state in Word or
+    markdown (in progress, to review, due, blocked or stalled, closed in the last two weeks, next).
+    Then *Stato attuale*, the last closed tasks and the vault's health. The counts per step are on the board and the
+    weekly new/closed chart in *Andamento → Flusso*;
+  - *Bacheca*: Appunti, Da valutare, Da fare (sorted by priority), In attesa, Da controllare; In corso warns when it
+    holds more than 2 tasks at once. A card's side panel has its buttons (✏ Modifica — also Ctrl+E —, Obsidian,
+    Ricordamelo, Chi) right under the title, then details, what is left, history, tags, Claude's actions, 🗑 Elimina.
+    The card form starts with what a card needs (title, priority P1/P2/P3 and estimate with one click, Fatto quando,
+    context, goal, tags) and folds the rest under *Altri campi* (ID, where, assigned by, type; for a review: files,
+    commit); closing it with something typed asks first. In the panel: P1/P2/P3 in one click, a double click on the
+    title renames the card, a *Fatto quando* of several lines is a list to tick (written in the card as `✓ …`), ↑/↓
+    go to the card above or below, and *Collegati* lists its goal, its person and the decisions, calls and
+    commitments that name its ID (a click opens them). While typing in a form, the people of *Persone* are suggested
+    where a name goes (Assegnato da, Chi, the people of an episode) and the notes' titles after `[[`; an empty
+    *Fatto quando* is pointed out; *Tipo* suggests the types already used. A new task can start from a template
+    (*Bug*, *Funzionalità*, *Analisi*: Fatto quando, context, estimate and tag to fill in) and have a *Scadenza*
+    (`[scadenza:: 2026-12-20]`, a chip on the card, red when due). A task in progress or waiting that has not changed
+    for 5 days gets *⏳ ferma da N giorni* (since when each card is unchanged is kept in Buddy's data folder,
+    `card-activity.json`, not in the vault). Every quick change (priority, rename, a *Fatto quando* tick, tags,
+    reminder, the form) can be taken back like a move: *↶ Annulla* at the bottom or Ctrl+Z. **Ctrl+click** marks
+    several cards: a bar gives them a priority or a tag, or moves them to a column, all at once (one Annulla);
+    Esc clears it. **?** or F1 lists the window's shortcuts. The panel also has *🔒 Dopo…* (`[dopo:: T-004]`: the
+    card says *🔒 dopo T-004* until that task is closed), *⏱ Avvia timer* / *⏹ Ferma timer* (the time is added to
+    `[tempo:: 1h20]` and shown against the estimate, amber when over; *Andamento → Flusso* compares the closed tasks'
+    hours with their estimates) and *⧉ Duplica* (the same task with a new ID). Its *Cronologia* also lists the columns
+    the task went through. The board's filter reads `#tag`, `p1` and `@persona` too, and *⛃ Salva filtro* keeps it as
+    a chip (right click removes it). An appunto dragged onto Da fare or Da valutare opens the task form filled from it.
+    *＋ Sottotask* writes a task that is a part of this one (`[parte:: T-004]`): the parent shows *☑ 2/5 sottotask*,
+    lists them in *Collegati*, and is not closed while one is open. *Aggiungi una nota…* under the buttons writes a dated
+    line under the card (`- 2026-12-15: sentito Gino`). With a card open: **1/2/3** priority, **T** timer, **D**
+    duplicate, **M** move to another column, **N** a note; a double click on a card's title renames it on the board.
+    Each column can have a limit (*Impostazioni → Modelli e percorsi*: In corso 2, Da controllare 3, Da fare none by
+    default): past it the column's edge turns amber and its head says so. The **Calendario** tab shows the open cards'
+    deadlines, reminders and review or waiting days on a month: a click opens the card, dragging an entry to another day
+    moves that date (with Annulla). The mentor says once a day which tasks are due tomorrow or late and which were just
+    unblocked. *🌙 Chiudi la giornata* in the Panoramica sums the day up (tasks closed and moved, time measured) and moves
+    the planned tasks left to tomorrow's plan. *Settimana* shows the time measured per day and per tag, *Archivio* the
+    last months as chips (tasks closed, hours, Claude cost in the tooltip) to see one month only. *Nuovo appunto* in the side bar reads `#tag`, `p1`…`p3`
+    and `@nome`: «Export lento #bug p1 @Gino» becomes the appunto with its tag, priority and person;
+  - *Archivio*: Fatti (total Claude cost, reworks) and Rifiutati, narrowed by period (last week, month, 3 months, year);
   - *Test manuali*: the checklists in `Test manuali/` (one `.md` per task, `- [ ]` cases), with progress and cases to
     redo; tick a case and it is written to the file as `- [x]` (refused if the note changed meanwhile). *Aggiorna con
     Claude* sends `/test-manuali ID`; a task's side panel links to its checklist; **📄 Esporta in Word** writes a
@@ -190,8 +240,22 @@ the settings window), which overrides them. Window position is kept in `<data>/s
     one); its notes are cards, *＋ Nuova nota* writes one by hand (title and markdown), and chat answers can be saved there.
   - More pages: **Settimana** (day by day: commits, tasks closed, commitments done — the day they were ticked — and taken, calls, agreements and decisions, episodes, people heard, Claude spending, mood from the journal; ‹ ›; *🧠 Recap della settimana* has Claude write the recap from all of it, with what is still open),
     **Costi** (spending per week and per model, tasks by cost), **Decisioni** and **Glossario** (the notes as searchable
-    cards, with *Registra decisione* / *Nuovo termine*; for a term, the notes that use it), **PR** (your open pull requests
-    on GitHub via `gh`, with CI, review and task).
+    cards, with *Registra decisione* / *Nuovo termine* and *✏ Modifica* on each card; for a term, the notes that use
+    it). A decision taken "for now" can have a date to look at it again (`[rivedere:: 2027-01-10]`, *Da rivedere il*
+    in the form): from that day it comes first on the page and in the Panoramica. *Trascrizioni* lists first the calls
+    still to clean up and those with actions left. The forms of these pages say which required field is missing,
+    confirm with Ctrl+Enter and ask before closing with something typed. Dates are picked from a calendar (a person's last contact, a
+    goal's *Entro il*, an episode's day); a person's *Rapporto*, *Come comunicare* and *Note* are folded under *Come
+    lavorarci* until one is filled in. A card of Decisioni, Glossario, Obiettivi, Persone or Trascrizioni opens on the
+    side with all its text, its buttons, *Apri il task* and *Apri la nota*. A person's panel also has *✏ Modifica*,
+    *👤 Sentita oggi* and *🗣 Prepara una conversazione*; a call's has its whole summary, decisions and open points, and
+    its actions as boxes to tick (written in the call's note).
+  - **Pages with tabs**: related pages share one entry of the side bar, with their tabs under the title — *Obiettivi* (Obiettivi, Azienda), *Bacheca*
+    (Attivi, Archivio), *Test* (Test manuali, Test web), *Andamento* (Settimana, Flusso, Costi, Il mio profilo),
+    *Persone* (Persone, Episodi), *Conversazioni* (Trascrizioni, Registro, Impegni), *Decisioni e glossario*. Each opens
+    on the tab shown last; a tab left out by simple mode or the work mode is not offered. Ctrl+K opens a tab directly,
+    Ctrl+1…9 the side bar's pages top to bottom.
+  - **Altro** (the side bar's last group, folded every time the window opens): *Grafo*, *Modifiche dell'AI*, *Funzioni*.
   - **Episodi** (`Episodi.md` in the journal, or in the project folder without one; private): what happened at work with
     someone, the facts kept apart from how you reacted and how it ended. *＋ Nuovo episodio* on the page, or
     `/episodio testo` in the chat. Screenshots (a chat, an email) can be pasted with Ctrl+V or dropped in the form's
@@ -218,17 +282,18 @@ the settings window), which overrides them. Window position is kept in `<data>/s
     title becomes Claude's (the file is renamed). Then the people of the call get a card when missing and «Sentita» on its day, and Claude reads the call for their cards like for an episode (role, what they take care of, notes, how to communicate: important things written at once with ↩ Annulla, the rest proposed in the chat; `/trascrizione-persone Trascrizioni/…md` does it again). Each card has a button per action still to do (🛠) and per open point (🤔): Claude works on it in the chat with the call, the code and the vault, and answers with what it found, the steps and, when someone must be asked, a draft of the message (an analysis: nothing changed or committed). A note edited while Claude works is not overwritten; *🧹 Sistema in
     sospeso* tries again.
   - **Registro** and **Impegni** (group *Persone e accordi*): what is said between colleagues, for the organisational side.
-    `Registro.md` in the project folder holds one line per entry: information (`/detto Domenico: i test in PROD li decide lui #CleanEnergy`),
-    agreements (`/accordo`), commitments (`/impegno Tony: mandarmi i sinonimi entro venerdì`, `io:` when it is yours) and decisions;
+    `Registro.md` in the project folder holds one line per entry: information (`/registro detto Domenico: i test in PROD li decide lui #CleanEnergy`),
+    agreements (`/registro accordo …`), commitments (`/registro impegno Tony: mandarmi i sinonimi entro venerdì`, `io:` when it is yours) and decisions;
     the calls in `Trascrizioni/` add theirs (Decisioni, Azioni, Da ricordare) without copying them. *📒 Registro* shows them day by
     day; *✅ Impegni* groups who has to do what (yours first, late ones marked) and ✅ ticks one where it is written (the registry or
     the call's note). Each person's card shows what they owe you and what they said last, with *🧠 Cosa ci siamo detti*.
     With a shared notes folder, its `Registro.md` holds what belongs to no project (the form's *Vale per → Tutta l'azienda*),
-    shown in Registro with the project's; *✅ Impegni*, the person's card, `/impegni` and `/chiedi` also read the registries and
+    shown in Registro with the project's; *✅ Impegni*, the person's card and `/registro` also read the registries and
     calls of the other saved projects using the same shared folder, each entry labelled with its project and ticked in its note.
-    **`/chiedi`** (or *🧠 Chiedi…*): «cosa ci siamo detti con Domenico sui test in PROD?», «cosa è ancora aperto su CleanEnergy?» —
-    Claude answers from the entries, the calls and the cards picked for the question, citing the source of each thing; `/impegni [nome]`
-    lists the open commitments in the chat.
+    **`/registro` followed by a question** (or *🧠 Chiedi…*): «cosa ci siamo detti con Domenico sui test in PROD?», «cosa è ancora aperto su CleanEnergy?» —
+    Claude answers from the entries, the calls and the cards picked for the question, citing the source of each thing; `/registro` alone
+    (or `/registro impegni [nome]`) lists the open commitments in the chat. The old `/detto`, `/accordo`, `/impegno`,
+    `/impegni` and `/chiedi` still work when typed, but are no longer suggested.
   - **Persone** (the `Persone` note, one `## Nome` section each): nickname, role, what they take care of and notes on
     when and how to reach them, as cards with the notes citing them and the cards that depend on them; *＋ Nuova persona*
     adds one, and a click on a person (or choosing them in Ctrl+K) opens the same form filled in to edit them
@@ -281,7 +346,7 @@ the settings window), which overrides them. Window position is kept in `<data>/s
   progetto…* asks name, vault and repository (conventions copied from the current one, flow notes detected) and
   restarts Buddy on it. Switching always saves the project you leave first. *Impostazioni → Progetti* also duplicates,
   renames and deletes.
-- **Claude usage**: `/uso` in the chat, the header of the chat and the project window's side bar show today's cost
+- **Claude usage**: `/uso` in the chat, the header of the chat and *Andamento → Costi* show today's cost
   (with a Pro/Max plan it is the equivalent API price) and the plan limits Claude Code reports (5-hour and weekly
   windows, reset time). The per-turn cost in the chat is now the turn's own (the CLI reports a running total).
   `/uso` also splits the month by feature (/lavora, chat, mentore, trascrizioni, idee…): the one-shot calls (`claude -p`)
@@ -318,13 +383,13 @@ working (Claude), alert (permission request), error.
 |---|---|
 | Current task | Read from the git branch name of the repo (e.g. `NUSR-2367-…`); shown in the pet tooltip and the bubble, and used as context when a question names no task. |
 | Task buttons | `Assistente → Pulsanti del task` templates (`/lavora {id}`…) shown in the bubble, sent to Claude. |
-| Instant commands | `/stato [ID]`, `/oggi`, `/cerca parole`, `/modifiche` — no model, answered from the vault and git in milliseconds. Links open the note in Obsidian. |
+| Instant commands | `/riprendi [ID]` (where you left off, with buttons for the task's card, the changes by area and today's notes; with an ID, that task's card), `/cerca parole` — no model, answered from the vault and git in milliseconds. Links open the note in Obsidian. `/stato`, `/oggi` and `/modifiche` still work when typed. |
 | Drafts | `/commit`, `/pr` — Claude gets the diff (and the PR template) and returns text to copy; it is told not to commit or run git. |
 | Guidelines | Questions are also matched (keyword search weighted by rarity) against `Repo.KnowledgePaths` (e.g. `docs/guidelines`, `AGENTS.md`). |
 | Attachments | Global shortcut (default Ctrl+Alt+B) opens the chat with the clipboard (text, image or files) attached; files, text or images can also be dropped on the pet. Images go only to Claude. |
 | Notifications | When a Claude answer takes longer than `NotifyAfterSeconds` and the bubble is not focused, a desktop notification appears (tray icon); clicking it opens the chat. |
 | Walking | When idle and the chat is closed, the pet strolls left/right along its screen row (`Personaggio` tab: on/off, speed, pause). Custom art: `walk.png`. |
-| Project presets | Right click → Progetto: switch between saved project setups (vault, repo, Claude folders, docs, groups, conventions, task buttons, shared notes folder) or save the current one. Also in `Impostazioni → Progetti`. Several projects of one company can live in one vault: one subfolder each (`Shard/GestioPro`, `Shard/SupportTool`) and a shared notes folder (`Shard/Comune`: people, glossary, company decisions) set on each of them. Claude in chat can read that folder and gets the company's decisions in its session summary; the Glossario and Decisioni pages show the shared ones with a «comune» chip, a new term or decision (and one proposed by the conversation memory) can be saved *for the whole company*, and cleaning a call uses the company's glossary too. The Obiettivi page shows the company's goals first (the shared folder's `Obiettivi` note, or the latest `Obiettivi 2027`; its `## Obiettivi` section, as a list or a table with Obiettivo, Chi, Traguardi), each with its progress on the tasks of all the company's projects that name it with `[obiettivo:: Nome]`. A call can be the company's (*Vale per → Tutta l'azienda* in *＋ Nuova trascrizione*): it is kept in the shared folder's `Trascrizioni/`, shown with a «comune» chip, its new terms go to the shared glossary and the people met there to the shared Persone, and its actions are commitments of every company project. The 🏢 Azienda page (shown for a project with shared notes) sums the company up: its projects with their open tasks, its goals with their progress, the commitments still open in any project, its latest calls, its people and decisions. A project's decision, term or person goes to the company's notes with *↗ Sposta in comune* on its card. The mentor's morning greeting and evening draft recall your commitments late or due by tomorrow in any company project, and on Mondays the company's goals no project has open tasks for. A goal's date is read from how it is written ("entro il 15/01/2027", "entro fine marzo 2027", "nel 2027"): its card says *a rischio* when the date is within 45 days and less than three quarters of its tasks are closed (or within 90 days with no task), *scaduto* past it; the mentor recalls those too. The company goals' progress is saved week by week in Buddy's data folder (`goal-history.json`, not in the vault), so a card shows *+15% in 4 settimane* or *fermo da 3 settimane*. On the Azienda page a click on another project opens it, and *🧠 Prepara la riunione* has Claude write the agenda of the company's meeting. Ctrl+K also finds the tasks of the company's other projects: opening one switches to its project and selects it. |
+| Project presets | Right click → Progetto: switch between saved project setups (vault, repo, Claude folders, docs, groups, conventions, task buttons, shared notes folder) or save the current one. Also in `Impostazioni → Progetti`. Several projects of one company can live in one vault: one subfolder each (`Shard/GestioPro`, `Shard/SupportTool`) and a shared notes folder (`Shard/Comune`: people, glossary, company decisions) set on each of them. Claude in chat can read that folder and gets the company's decisions in its session summary; the Glossario and Decisioni pages show the shared ones with a «comune» chip, a new term or decision (and one proposed by the conversation memory) can be saved *for the whole company*, and cleaning a call uses the company's glossary too. The Obiettivi page shows the company's goals first (the shared folder's `Obiettivi` note, or the latest `Obiettivi 2027`; its `## Obiettivi` section, as a list or a table with Obiettivo, Chi, Traguardi), each with its progress on the tasks of all the company's projects that name it with `[obiettivo:: Nome]`. A call can be the company's (*Vale per → Tutta l'azienda* in *＋ Nuova trascrizione*): it is kept in the shared folder's `Trascrizioni/`, shown with a «comune» chip, its new terms go to the shared glossary and the people met there to the shared Persone, and its actions are commitments of every company project. The 🏢 Azienda tab of Obiettivi (shown for a project with shared notes) sums the company up: its projects with their open tasks, which of its goals are at risk (a click opens the Obiettivi tab with the details), the commitments still open in any project and its latest calls (a click opens them in Conversazioni), its people and decisions. A project's decision, term or person goes to the company's notes with *↗ Sposta in comune* on its card. The mentor's morning greeting and evening draft recall your commitments late or due by tomorrow in any company project, and on Mondays the company's goals no project has open tasks for. A goal's date is read from how it is written ("entro il 15/01/2027", "entro fine marzo 2027", "nel 2027"): its card says *a rischio* when the date is within 45 days and less than three quarters of its tasks are closed (or within 90 days with no task), *scaduto* past it; the mentor recalls those too. The company goals' progress is saved week by week in Buddy's data folder (`goal-history.json`, not in the vault), so a card shows *+15% in 4 settimane* or *fermo da 3 settimane*. On the Azienda page a click on another project opens it, and *🧠 Prepara la riunione* has Claude write the agenda of the company's meeting. Ctrl+K also finds the tasks of the company's other projects: opening one switches to its project and selects it. |
 
 ## How it works
 

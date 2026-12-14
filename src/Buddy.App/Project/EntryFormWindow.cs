@@ -65,8 +65,9 @@ public sealed class EntryFormWindow : Window
     /// <param name="existing">When editing: the item as an entry (<see cref="BoardEdits.ToEntry"/>), shown in the fields.</param>
     /// <param name="canWait">Whether "In attesa" is offered (not for an idea of Da valutare).</param>
     /// <param name="goals">The project's goals, offered as buttons that fill the Obiettivo field of a task.</param>
+    /// <param name="prefill">A new item started from something already written (an appunto made a task): its fields filled in.</param>
     public EntryFormWindow(string kind, string nextId, IEnumerable<string> knownTags, NewEntry? existing = null, bool canWait = true,
-        IReadOnlyList<string>? goals = null)
+        IReadOnlyList<string>? goals = null, NewEntry? prefill = null)
     {
         _kind = kind == "attesa" ? "todo" : kind;
         _editing = existing is not null;
@@ -89,9 +90,11 @@ public sealed class EntryFormWindow : Window
         Appearance.Form(this);
 
         var form = new StackPanel { Spacing = 2 };
+        // The fields used now and then go in "Altri campi", folded: the form starts with what a card needs.
+        var more = new StackPanel { Spacing = 2 };
         if (kind != "appunti")
         {
-            Add(form, "ID", _id);
+            Add(more, "ID", _id);
         }
 
         Add(form, "Titolo *", _title);
@@ -122,32 +125,48 @@ public sealed class EntryFormWindow : Window
                     }
                 }
 
-                Add(form, "Priorità e stima", Pair(_priority, _estimate));
+                if (!_editing)
+                {
+                    form.Children.Add(Templates());
+                }
+
+                Add(form, "Priorità e stima", PriorityAndEstimate());
+                Add(form, "Scadenza", _deadline);
                 Add(form, "Fatto quando", _doneWhen);
+                // Not required, but said while empty: without it a task has no end, for you or for Claude.
+                var noEnd = new TextBlock
+                {
+                    Classes = { "hint" }, Foreground = Brushes.Goldenrod, TextWrapping = TextWrapping.Wrap,
+                    Text = "Senza «Fatto quando» né tu né Claude sapete quando il task è finito: una riga basta.",
+                };
+                _doneWhen.TextChanged += (_, _) => noEnd.IsVisible = string.IsNullOrWhiteSpace(_doneWhen.Text);
+                form.Children.Add(noEnd);
                 Add(form, "Contesto", _context);
-                Add(form, "Dove", _where);
-                Add(form, "Assegnato da", _assignedBy);
-                Add(form, "Tipo", _type);
                 Add(form, "Obiettivo", _goal);
                 if (goals is { Count: > 0 })
                 {
-                    var picks = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
+                    var picks = new WrapPanel { Margin = new Thickness(0, 4, 0, 4) };
                     foreach (var goal in goals)
                     {
-                        var pick = new Button { Content = Icons.Label("🎯 " + goal), Classes = { "small" }, Margin = new Thickness(0, 0, 6, 6) };
+                        // On when the field names it: one click picks it, another clears it.
+                        var pick = new ToggleButton { Content = Icons.Label("🎯 " + goal), Classes = { "small" }, Margin = new Thickness(0, 0, 6, 6) };
                         pick.Click += (_, _) => _goal.Text = _goal.Text?.Trim() == goal ? "" : goal;
+                        _goal.TextChanged += (_, _) => pick.IsChecked = string.Equals(_goal.Text?.Trim(), goal, StringComparison.CurrentCultureIgnoreCase);
                         picks.Children.Add(pick);
                     }
 
                     form.Children.Add(picks);
                 }
 
+                Add(more, "Dove", _where);
+                Add(more, "Assegnato da", _assignedBy);
+                Add(more, "Tipo", _type);
                 break;
             case "controllare":
                 Add(form, "Cambiato", _changed);
-                Add(form, "File", _files);
                 Add(form, "Come testare", _howToTest);
-                Add(form, "Commit", _commit);
+                Add(more, "File", _files);
+                Add(more, "Commit", _commit);
                 break;
         }
 
@@ -170,9 +189,17 @@ public sealed class EntryFormWindow : Window
 
         Add(form, "Tag", tags);
         form.Children.Add(_otherTags);
+        if (more.Children.Count > 0)
+        {
+            _more.Content = more;
+            _more.Header = _kind == "controllare" ? "Altri campi: ID, file, commit" : "Altri campi: ID, dove, assegnato da, tipo";
+            form.Children.Add(_more);
+        }
+
         form.Children.Add(_error);
 
         var create = new Button { Content = _editing ? "Salva" : "Aggiungi", IsDefault = true, Margin = new Thickness(0, 0, 6, 0) };
+        ToolTip.SetTip(create, "Ctrl+Invio");
         var cancel = new Button { Content = "Annulla", IsCancel = true };
         create.Click += (_, _) => Confirm();
         cancel.Click += (_, _) => Close();
@@ -219,11 +246,162 @@ public sealed class EntryFormWindow : Window
                 Confirm();
             }
         };
-        Opened += (_, _) => _title.Focus();
+        Opened += (_, _) =>
+        {
+            Settings.Dialogs.Blend(_more);
+            // Suggestions while typing: names from Persone, [[note titles]], the types already on the board.
+            Completion.Attach(_assignedBy, People, null);
+            Completion.Attach(_type, Types, null);
+            foreach (var box in new[] { _details, _doneWhen, _context, _where, _changed, _howToTest })
+            {
+                Completion.Attach(box, null, NoteTitles);
+            }
+
+            _opened = Signature;
+            _title.Focus();
+        };
+
+        // Closing with changes (Esc, Annulla, ✕): asked first, so a slip does not lose what was written.
+        Closing += async (_, e) =>
+        {
+            if (_result is not null || _leaving || RawRequested || _opened is null || Signature == _opened)
+            {
+                return;
+            }
+
+            e.Cancel = true;
+            if (await Settings.Dialogs.ConfirmAsync(this, "Chiudere senza salvare? Quello che hai scritto si perde.", "Chiudi senza salvare"))
+            {
+                _leaving = true;
+                Close();
+            }
+        };
+
+        if (existing is null && prefill is not null)
+        {
+            Fill(prefill);
+            Title = "Nuovo task dall'appunto";
+        }
+
         if (existing is not null)
         {
             Fill(existing);
+            // A field of "Altri campi" already filled in: shown, not hidden behind the fold.
+            _more.IsExpanded = more.Children.OfType<TextBox>().Any(b => !string.IsNullOrWhiteSpace(b.Text) && b != _id);
         }
+    }
+
+    /// <summary>The names of the Persone page, suggested in "Assegnato da".</summary>
+    public IReadOnlyList<string>? People { get; init; }
+
+    /// <summary>The project's note titles, suggested after "[[" in the text fields.</summary>
+    public IReadOnlyList<string>? NoteTitles { get; init; }
+
+    /// <summary>The types already written on the board's cards, suggested in "Tipo".</summary>
+    public IReadOnlyList<string>? Types { get; init; }
+
+    private readonly Expander _more = new() { Margin = new Thickness(0, 12, 0, 0), HorizontalAlignment = HorizontalAlignment.Stretch };
+
+    /// <summary>What the form held when it opened, to tell whether closing loses anything.</summary>
+    private string? _opened;
+
+    private bool _leaving;
+
+    private string Signature => System.Text.Json.JsonSerializer.Serialize(Entry) + Deadline;
+
+    private readonly CalendarDatePicker _deadline = new() { PlaceholderText = "Facoltativa", Margin = new Thickness(0, 4), HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 180 };
+
+    /// <summary>The task's deadline ([scadenza:: …]), written by the caller; set it to show the card's own when editing.</summary>
+    public DateOnly? Deadline
+    {
+        get => _deadline.SelectedDate is { } day ? DateOnly.FromDateTime(day) : null;
+        init => _deadline.SelectedDate = value?.ToDateTime(TimeOnly.MinValue);
+    }
+
+    /// <summary>A new task's starting points: what a bug, a feature or an analysis usually needs, to fill in.</summary>
+    private static readonly (string Label, string Tag, string Estimate, string DoneWhen, string Context)[] CardTemplates =
+    [
+        ("🐞 Bug", "bug", "2h", "- il caso che falliva ora funziona\n- un test lo copre", "Come riprodurlo:\nCosa succede:\nCosa dovrebbe succedere:"),
+        ("✨ Funzionalità", "feature", "4h", "- l'utente può …\n- documentato dove serve", "Per chi e perché:"),
+        ("🔍 Analisi", "analisi", "2h", "- c'è una nota in Analisi con la proposta e le alternative\n- la decisione è registrata", "La domanda a cui rispondere:"),
+    ];
+
+    /// <summary>"Modello": one click fills the empty fields with a template (what is written already stays).</summary>
+    private Control Templates()
+    {
+        var row = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+        row.Children.Add(new TextBlock { Text = "Modello", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 6) });
+        foreach (var (label, tag, estimate, doneWhen, context) in CardTemplates)
+        {
+            var button = new Button { Content = Icons.Label(label), Classes = { "small" }, Margin = new Thickness(0, 0, 6, 6) };
+            button.Click += (_, _) =>
+            {
+                if (string.IsNullOrWhiteSpace(_doneWhen.Text))
+                {
+                    _doneWhen.Text = doneWhen;
+                }
+
+                if (string.IsNullOrWhiteSpace(_context.Text))
+                {
+                    _context.Text = context;
+                }
+
+                _estimate.Text = estimate;
+                if (_tagButtons.FirstOrDefault(b => string.Equals((string)b.Content!, tag, StringComparison.OrdinalIgnoreCase)) is { } toggle)
+                {
+                    toggle.IsChecked = true;
+                }
+            };
+            row.Children.Add(button);
+        }
+
+        return row;
+    }
+
+    /// <summary>
+    /// The priority as three buttons (one click, the chosen one lit) and the estimate with its usual values; the
+    /// drop-down stays the model behind the buttons.
+    /// </summary>
+    private Control PriorityAndEstimate()
+    {
+        var row = new WrapPanel { Margin = new Thickness(0, 4) };
+        var buttons = new List<ToggleButton>();
+        void Sync()
+        {
+            foreach (var b in buttons)
+            {
+                b.IsChecked = Equals(_priority.SelectedItem, b.Tag);
+            }
+        }
+
+        foreach (var priority in BoardEntries.Priorities)
+        {
+            var button = new ToggleButton { Content = priority, Tag = priority, Classes = { "small" }, MinWidth = 40, Margin = new Thickness(0, 0, 4, 4) };
+            ToolTip.SetTip(button, priority switch { "P1" => "Alta: prima delle altre", "P3" => "Bassa: quando c'è tempo", _ => "Normale" });
+            button.Click += (_, _) =>
+            {
+                // Clicking the lit one again clears it, when editing (an item may have no priority).
+                _priority.SelectedItem = _editing && Equals(_priority.SelectedItem, priority) ? NoPriority : priority;
+                Sync();
+            };
+            buttons.Add(button);
+            row.Children.Add(button);
+        }
+
+        _priority.SelectionChanged += (_, _) => Sync();
+        Sync();
+
+        row.Children.Add(new Border { Width = 14 });
+        _estimate.Margin = new Thickness(0, 0, 4, 4);
+        row.Children.Add(_estimate);
+        foreach (var estimate in new[] { "30m", "1h", "2h", "4h", "1g" })
+        {
+            var pick = new Button { Content = estimate, Classes = { "small" }, Margin = new Thickness(0, 0, 4, 4) };
+            pick.Click += (_, _) => _estimate.Text = estimate;
+            row.Children.Add(pick);
+        }
+
+        return row;
     }
 
     /// <summary>The local model, for "✨ Sistema" (shown only with it, and not for the review form).</summary>
@@ -429,7 +607,9 @@ public sealed class EntryFormWindow : Window
         PlaceholderText = placeholder,
         AcceptsReturn = multiline,
         TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap,
-        Height = multiline ? 80 : double.NaN,
+        // A long text grows the box (up to a point) instead of hiding in a small scroll.
+        MinHeight = multiline ? 64 : 0,
+        MaxHeight = multiline ? 220 : double.PositiveInfinity,
         VerticalContentAlignment = multiline ? VerticalAlignment.Top : VerticalAlignment.Center,
     };
 

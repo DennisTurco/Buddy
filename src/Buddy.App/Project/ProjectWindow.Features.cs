@@ -43,7 +43,7 @@ public partial class ProjectWindow
             });
         }
 
-        foreach (var (key, label, title) in Views.Where(v => v.Key is not ("overview" or "board" or "features") && Matches(v.Title)))
+        foreach (var (key, label, title) in Views.Where(v => v.Key is not ("overview" or "work" or "features") && !IsTab(v.Key) && Matches(v.Title)))
         {
             var use = usage.Get("page:" + key);
             var (chip, accent) = Status(use?.Count ?? 0, use?.Last, today);

@@ -56,7 +56,7 @@ public sealed partial class Conversation
     public const string SideChatHint =
         "Qui il mentore ti porta pillole, ripassi e chiacchierate, separati dalla chat di lavoro. "
         + "Per scrivere a Claude o al modello locale torna alla chat di lavoro (💬 in alto); "
-        + "per cominciare qualcosa qui: /chiacchiera, /pillola o /ripasso (/nuova svuota questa chat).";
+        + "per cominciare qualcosa qui: /chiacchiera o /pillola (anche /pillola ripasso) (/nuova svuota questa chat).";
 
     /// <summary>
     /// Posts a message of the mentor. With <paramref name="onReply"/> the next message the user writes

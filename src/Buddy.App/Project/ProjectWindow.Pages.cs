@@ -9,13 +9,13 @@ namespace Buddy.App.Project;
 
 /// <summary>
 /// The pages built from the vault and the tools around it, all shown by one generic view of cards: your own pages
-/// (sub-folders of Pagine/), Decisioni, Glossario, Costi, Settimana and the open PRs. Each page is a small provider that
-/// returns a <see cref="PageContent"/>; the cards open their note (or the PR in the browser) with a click.
+/// (sub-folders of Pagine/), Decisioni, Glossario, Costi, Settimana… Each page is a small provider that returns a
+/// <see cref="PageContent"/>; the cards open their note (or a link in the browser) with a click.
 /// </summary>
 public partial class ProjectWindow
 {
     /// <summary>The built-in generic pages (also in <see cref="Views"/>).</summary>
-    private static readonly HashSet<string> GenericPages = ["goals", "company", "week", "flow", "costs", "decisions", "glossary", "people", "episodes", "profile", "calls", "registry", "commitments", "prs", "aichanges", "features"];
+    private static readonly HashSet<string> GenericPages = ["goals", "company", "week", "flow", "costs", "decisions", "glossary", "people", "episodes", "profile", "calls", "registry", "commitments", "aichanges", "features"];
 
     private const string PagePrefix = "page:";
     private const string NewPageKey = "page:+";
@@ -30,6 +30,7 @@ public partial class ProjectWindow
     private static bool IsGeneric(string key) => GenericPages.Contains(key) || key.StartsWith(PagePrefix, StringComparison.Ordinal);
 
     private string TitleOf(string key) =>
+        IsTab(key) ? TitleOf(NavKeyOf(key)) :
         key.StartsWith(PagePrefix, StringComparison.Ordinal) ? key[PagePrefix.Length..] : Views.FirstOrDefault(v => v.Key == key).Title ?? key;
 
     /// <summary>Fills the generic view for <paramref name="key"/>; slow sources (git, gh) are read in the background.</summary>
@@ -45,7 +46,6 @@ public partial class ProjectWindow
             {
                 "week" => WeekPageAsync(refresh),
                 "flow" => FlowPageAsync(refresh),
-                "prs" => PullRequestsPageAsync(filter, refresh),
                 _ => null,
             };
             if (slow is { IsCompleted: false })
@@ -88,6 +88,20 @@ public partial class ProjectWindow
         PageHeader.Markdown = content.Header ?? "";
         PageHeaderPanel.IsVisible = !string.IsNullOrWhiteSpace(content.Header);
         PageCards.ItemsSource = content.Cards;
+        // The card open on the side follows the page: the same card again (after ✏ Modifica, its new text), or closed.
+        if (PageDetail.DataContext is PageCard open)
+        {
+            var again = content.Cards.FirstOrDefault(c => c.Title == open.Title && c.Target == open.Target)
+                        ?? content.Cards.FirstOrDefault(c => c.Target == open.Target && c.TaskId == open.TaskId && open.Target is not null && content.Cards.Count(x => x.Target == open.Target) == 1);
+            if (again is null)
+            {
+                ClosePageDetail();
+            }
+            else
+            {
+                PageDetail.DataContext = again;
+            }
+        }
         PageCharts.Children.Clear();
         PageCharts.Children.AddRange(content.Charts);
         if (PageCharts.Parent is StackPanel stack)
@@ -102,7 +116,7 @@ public partial class ProjectWindow
         var primary = content.Buttons.FirstOrDefault(b => b.Label.StartsWith('＋') || b.Label.StartsWith('+'));
         foreach (var button in content.Buttons)
         {
-            var control = new Button { Content = button.Label, Tag = button.Action, Classes = { "small", ButtonRole(button, primary) } };
+            var control = new Button { Content = Buddy.App.Chat.Icons.Label(button.Label), Tag = button.Action, Classes = { "small", ButtonRole(button, primary) } };
             if (button.Tip is not null)
             {
                 ToolTip.SetTip(control, button.Tip);
@@ -146,13 +160,91 @@ public partial class ProjectWindow
     /// <summary>The target of a person's card on the Persone page: a click opens the edit form, not the note.</summary>
     private const string PersonTarget = "person:";
 
+    /// <summary>The target of a card that opens a page of this window ("view:goals").</summary>
+    private const string ViewTarget = "view:";
+
     /// <summary>The target of a task's card on the Flusso page: a click shows it on the board.</summary>
     private const string TaskTarget = "flowtask:";
 
+    /// <summary>A card of Decisioni, Glossario or Obiettivi on the side (the board's card panel closes).</summary>
+    internal void ShowPageDetail(PageCard card)
+    {
+        if (Detail.IsVisible)
+        {
+            _ = CloseDetailAsync();
+        }
+
+        PageDetail.DataContext = card;
+        PageDetail.IsVisible = true;
+    }
+
+    private void ClosePageDetail()
+    {
+        PageDetail.IsVisible = false;
+        PageDetail.DataContext = null;
+    }
+
+    /// <summary>A box ticked in the side panel (a call's action): written in its note, refused if the line changed.</summary>
+    private async void OnPanelCheckClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if ((sender as CheckBox) is { DataContext: PanelCheck check } box
+            && await WriteAsync(() => VaultWriter.SetCheckbox(check.Path, check.Index, check.Raw, box.IsChecked == true)))
+        {
+            _vault.Refresh();
+            AfterEdit();
+        }
+    }
+
+    /// <summary>"Mostra tutto" / "Mostra meno" on a long page card.</summary>
+    private void OnPageCardMoreClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is Button { Parent: StackPanel panel } button && panel.Children.OfType<Border>().FirstOrDefault(b => b.Classes.Contains("clamp")) is { } clamp)
+        {
+            var open = !clamp.Classes.Contains("open");
+            clamp.Classes.Set("open", open);
+            button.Content = open ? "Mostra meno" : "Mostra tutto";
+        }
+    }
+
+    private void OnClosePageDetailClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => ClosePageDetail();
+
+    private void OnPageDetailTaskClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (PageDetail.DataContext is PageCard { TaskId: { } id })
+        {
+            ClosePageDetail();
+            _ = OpenTask(id) || NoteNotFound(id);
+        }
+    }
+
+    private void OnPageDetailNoteClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (PageDetail.DataContext is PageCard { Target: { } target })
+        {
+            ClosePageDetail();
+            if (!OpenInNotesView(target))
+            {
+                Shell.Open(Path.IsPathRooted(target) ? target : FullPath(target));
+            }
+        }
+    }
+
     private async void OnPageCardTapped(object? sender, TappedEventArgs e)
     {
-        if ((sender as Control)?.DataContext is not PageCard { Target: { } target }
+        if ((sender as Control)?.DataContext is not PageCard tapped
             || Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<Button>(e.Source as Avalonia.Visual, includeSelf: true) is not null) // a button on the card
+        {
+            return;
+        }
+
+        if (tapped.OpensPanel)
+        {
+            ShowPageDetail(tapped);
+            return;
+        }
+
+        if (tapped.Target is not { } target)
         {
             return;
         }
@@ -176,6 +268,10 @@ public partial class ProjectWindow
         else if (target.StartsWith(TaskTarget, StringComparison.Ordinal))
         {
             OpenTask(target[TaskTarget.Length..]); // the card on the board, selected
+        }
+        else if (target.StartsWith(ViewTarget, StringComparison.Ordinal))
+        {
+            ShowView(target[ViewTarget.Length..]); // a summary card leading to its page (Azienda → Obiettivi, Impegni…)
         }
         else if (target.StartsWith("http", StringComparison.OrdinalIgnoreCase))
         {

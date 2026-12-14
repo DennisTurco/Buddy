@@ -420,6 +420,25 @@ public sealed partial record BoardItem(
     IReadOnlyDictionary<string, string>? Fields = null,
     bool InProgress = false)
 {
+    /// <summary>The task's deadline ([scadenza:: 2026-12-20]), when it has one.</summary>
+    public DateOnly? Deadline => Field("scadenza") is { } text
+                                 && DateOnly.TryParseExact(text.Trim(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var day)
+        ? day
+        : null;
+
+    /// <summary>The tasks this one waits for ([dopo:: T-004, T-005]): it is blocked until they are closed.</summary>
+    public IReadOnlyList<string> After =>
+        Field("dopo") is { } ids ? ids.Split([',', ' '], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) : [];
+
+    /// <summary>How often the task comes back once closed ([ripeti:: settimana], "2 settimane", "mese"…); null when it does not.</summary>
+    public string? Repeat => Field("ripeti");
+
+    /// <summary>The task this one is a part of ([parte:: T-004]): a subtask.</summary>
+    public string? Parent => Field("parte");
+
+    /// <summary>Time worked on it, as written by the timer ([tempo:: 1h20]).</summary>
+    public string? Worked => Field("tempo");
+
     /// <summary>A field by name, ignoring case and accents typed or not ("priorita" finds "priorità").</summary>
     public string? Field(params string[] names) =>
         Fields?.FirstOrDefault(f => names.Any(n => string.Equals(Plain(f.Key), Plain(n), StringComparison.OrdinalIgnoreCase))).Value is { Length: > 0 } value

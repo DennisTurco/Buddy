@@ -63,17 +63,17 @@ public partial class ProjectWindow
 
         var open = all.Count(e => e.IsOpenCommitment);
         return new PageContent(
-            $"{all.Count} voci · {open} impegn{(open == 1 ? "o" : "i")} apert{(open == 1 ? "o" : "i")} · da {Said.FileName}{(Said.SharedPath(_settings) is null ? "" : " (del progetto e comune)")} e dalle call in {CallTranscripts.Folder}/ · in chat: /detto, /accordo, /impegno, /chiedi",
+            $"{all.Count} voci · {open} impegn{(open == 1 ? "o" : "i")} apert{(open == 1 ? "o" : "i")} · da {Said.FileName}{(Said.SharedPath(_settings) is null ? "" : " (del progetto e comune)")} e dalle call in {CallTranscripts.Folder}/ · in chat: /registro",
             null, cards,
             [
-                new PageButton("＋ Detto…", "said:new:info", "Un'informazione detta da qualcuno (anche /detto Nome: cosa)"),
-                new PageButton("＋ Accordo…", "said:new:accordo", "Un accordo preso (anche /accordo Nome: cosa)"),
-                new PageButton("＋ Impegno…", "said:new:impegno", "Chi deve fare cosa ed entro quando (anche /impegno Nome: cosa entro venerdì)"),
+                new PageButton("＋ Detto…", "said:new:info", "Un'informazione detta da qualcuno (anche /registro detto Nome: cosa)"),
+                new PageButton("＋ Accordo…", "said:new:accordo", "Un accordo preso (anche /registro accordo Nome: cosa)"),
+                new PageButton("＋ Impegno…", "said:new:impegno", "Chi deve fare cosa ed entro quando (anche /registro impegno Nome: cosa entro venerdì)"),
                 new PageButton("🧠 Chiedi…", "said:ask", "Una domanda su cosa ci si è detti: risponde Claude dal registro e dalle call, con le fonti"),
                 new PageButton("📄 Apri il registro", "said:file", $"{Said.FileName} così com'è scritto"),
             ],
             filter.Length > 0 ? "Nessuna voce corrisponde alla ricerca."
-                : "Ancora niente: scrivi la prima voce con «＋ Detto…» o in chat con /detto Nome: cosa. Le call trascritte compaiono qui da sole.");
+                : "Ancora niente: scrivi la prima voce con «＋ Detto…» o in chat con /registro detto Nome: cosa. Le call trascritte compaiono qui da sole.");
     }
 
     // ---- ✅ Impegni --------------------------------------------------------------------------------------------
@@ -140,11 +140,11 @@ public partial class ProjectWindow
             + " · dal registro e dalle azioni delle call · ✅ li spunta dove sono scritti",
             null, cards,
             [
-                new PageButton("＋ Impegno…", "said:new:impegno", "Chi deve fare cosa ed entro quando (anche /impegno Nome: cosa entro venerdì)"),
+                new PageButton("＋ Impegno…", "said:new:impegno", "Chi deve fare cosa ed entro quando (anche /registro impegno Nome: cosa entro venerdì)"),
                 new PageButton("🧠 Chiedi…", "said:ask", "Una domanda su impegni, accordi e cose dette: risponde Claude con le fonti"),
             ],
             filter.Length > 0 ? "Nessun impegno corrisponde alla ricerca."
-                : "Nessun impegno aperto. Si aggiungono con «＋ Impegno…», con /impegno in chat, o arrivano dalle azioni delle call.");
+                : "Nessun impegno aperto. Si aggiungono con «＋ Impegno…», con /registro impegno in chat, o arrivano dalle azioni delle call.");
     }
 
     // ---- Actions -----------------------------------------------------------------------------------------------
@@ -223,21 +223,21 @@ public partial class ProjectWindow
         }
     }
 
-    /// <summary>"🧠 Chiedi…": the question, then /chiedi in the chat.</summary>
+    /// <summary>"🧠 Chiedi…": the question, then /registro in the chat.</summary>
     private async Task AskSaidAsync()
     {
         if (await Settings.Dialogs.AskAsync(this, "Chiedi al Buddy",
                 "Cosa vuoi sapere? (es. «cosa ci siamo detti con Domenico sui test in PROD?», «cosa è ancora aperto su CleanEnergy?»)") is { } question
             && question.Trim().Length > 0)
         {
-            ChatCommandRequested?.Invoke($"/chiedi {question.Trim()}");
+            ChatCommandRequested?.Invoke($"/registro {question.Trim()}");
         }
     }
 
     /// <summary>A card's own action the board runs: tick or untick a commitment.</summary>
     private async Task RunLocalCardActionAsync(string local)
     {
-        if (await RunFeatureActionAsync(local) || await MoveToSharedAsync(local))
+        if (await RunFeatureActionAsync(local) || await MoveToSharedAsync(local) || await EditEntryAsync(local))
         {
             return;
         }
@@ -257,6 +257,20 @@ public partial class ProjectWindow
         else if (local.StartsWith(AiChangeOpenAction, StringComparison.Ordinal))
         {
             OpenAiChangeFile(local[AiChangeOpenAction.Length..]);
+        }
+        else if (local.StartsWith(PersonEditAction, StringComparison.Ordinal))
+        {
+            await EditPersonAsync(local[PersonEditAction.Length..]);
+        }
+        else if (local.StartsWith(PersonHeardAction, StringComparison.Ordinal))
+        {
+            var name = local[PersonHeardAction.Length..];
+            if (LoadPeople().FileOf(name) is { } file && await WriteAsync(() => People.MarkContacted(file, name, DateOnly.FromDateTime(DateTime.Today))))
+            {
+                ShowToast($"👤 Segnato: hai sentito {name} oggi");
+                _vault.Refresh();
+                AfterEdit();
+            }
         }
         else if (local.StartsWith(PersonAliasAction, StringComparison.Ordinal))
         {

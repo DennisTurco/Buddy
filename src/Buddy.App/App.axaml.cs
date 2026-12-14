@@ -126,6 +126,8 @@ public partial class App : Application
         conversation.Archive = new ConversationArchive(Path.Combine(SettingsStore.Folder, "conversations"));
         Buddy.Core.Vault.AiChanges.Folder = Path.Combine(SettingsStore.Folder, "ai-changes"); // "Modifiche dell'AI": what it wrote, to undo
         Buddy.Core.Vault.GoalHistory.Path = Path.Combine(SettingsStore.Folder, "goal-history.json"); // the company goals week by week
+        Buddy.Core.Vault.CardActivity.Path = Path.Combine(SettingsStore.Folder, "card-activity.json"); // since when each open task is unchanged
+        Buddy.Core.Vault.DataFile.Folder = SettingsStore.Folder; // timers, the day's plan, saved filters
         conversation.LogFolder = _logs.Folder;
         conversation.RestartRequested = () => Dispatcher.UIThread.Post(() => Restart());
 

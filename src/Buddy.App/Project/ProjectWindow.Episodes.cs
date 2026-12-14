@@ -85,9 +85,9 @@ public partial class ProjectWindow
         var folder = EpisodesFolder;
         void Images(TextBox box) => EnableImages(box, folder);
         var values = await Settings.Dialogs.FormAsync(this, episode is null ? "Nuovo episodio" : $"Episodio «{episode.Title}»",
-            new Settings.Dialogs.Field("Quando (AAAA-MM-GG, «oggi», «ieri», «lunedì»…)", episode?.Date.ToString("yyyy-MM-dd") ?? "oggi"),
+            new Settings.Dialogs.Field("Quando", (episode?.Date ?? DateOnly.FromDateTime(DateTime.Today)).ToString("yyyy-MM-dd"), IsDate: true),
             new Settings.Dialogs.Field("Titolo (in breve)", episode?.Title ?? "", Required: true),
-            new Settings.Dialogs.Field("Persone coinvolte (separate da virgola)" + names, string.Join(", ", episode?.People ?? [])),
+            new Settings.Dialogs.Field("Persone coinvolte", string.Join(", ", episode?.People ?? []), Hint: "Separate da virgola" + names, Prepare: SuggestPeople),
             new Settings.Dialogs.Field("Cosa è successo (solo i fatti; Ctrl+V incolla anche uno screenshot)", episode?.Facts ?? "", Multiline: true,
                 Required: true, Height: 110, Prepare: Images),
             new Settings.Dialogs.Field("Come ho reagito, come mi sono sentito", episode?.Reaction ?? "", Multiline: true, Height: 80, Prepare: Images),

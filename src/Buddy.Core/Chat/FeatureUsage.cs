@@ -12,7 +12,7 @@ public sealed class FeatureCount
 }
 
 /// <summary>
-/// Which features of the buddy are used (commands, skills, project window pages), kept in &lt;data&gt;/usage.json.
+/// Which features of the buddy are used (commands, skills, project window pages), kept in &lt;data&gt;/feature-usage.json.
 /// Feeds /funzioni (what is used, what never is) and the mentor's tip of the day, so unused features can be
 /// discovered or dropped. Only counts and dates: never what was written.
 /// </summary>
@@ -31,9 +31,9 @@ public sealed class FeatureUsage
         _counts = Load(path);
     }
 
-    /// <summary>&lt;data&gt;/usage.json.</summary>
+    /// <summary>&lt;data&gt;/feature-usage.json (usage.json holds Claude's costs, which overwrote the counts).</summary>
     public static string DefaultPath =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Buddy", "usage.json");
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Buddy", "feature-usage.json");
 
     /// <summary>Counts one use of <paramref name="key"/> ("/pillola", "page:people") today.</summary>
     public void Record(string key, DateOnly today)
@@ -178,11 +178,11 @@ public static class FeatureCatalog
         new("focus", "🎯 Blocco di focus", "`/focus 50` zittisce il mentore per 50 minuti e alla fine ti chiede com'è andata.", ["/focus"], "/focus"),
         new("appunto", "📝 Appunto veloce", "`/appunto testo` (o Shift+🎤) mette una riga in To-do Appunti senza lasciare quello che stai facendo.", ["/appunto"]),
         new("ricorda", "🧠 Ricorda la conversazione", "`/ricorda` propone cosa tenere di questa conversazione (decisioni, contesto, termini): niente è scritto senza un clic.", ["/ricorda"], "/ricorda"),
-        new("ripasso", "🔁 Ripasso", "`/ripasso` ti fa una domanda su una pillola vista giorni fa: è così che si ricorda davvero.", ["/ripasso"], "/ripasso"),
+        new("ripasso", "🔁 Ripasso", "`/pillola ripasso` ti fa una domanda su una pillola vista giorni fa: è così che si ricorda davvero.", ["/ripasso"], "/pillola ripasso"),
         new("andamento", "📈 Andamento", "`/andamento` mostra le ultime settimane in numeri, con la mappa delle competenze.", ["/andamento"], "/andamento"),
         new("obiettivi", "🎯 Obiettivi del trimestre", "`/obiettivi` tiene 2-3 obiettivi in Profilo.md; la retro del venerdì misura la settimana su di essi.", ["/obiettivi"], "/obiettivi"),
         new("guidami", "🧭 Fallo tu, con una guida", "`/guidami ID` ti accompagna a fare un task da solo, un passo alla volta: impari più che delegando.", ["/guidami"]),
-        new("modelli", "🧩 Modelli di richiesta", "`/modelli nome = testo` salva una richiesta che fai spesso, poi `/nome …` la manda.", ["/modelli"], "/modelli"),
+        new("modelli", "🧩 Scorciatoie", "`/scorciatoie nome = testo` salva una richiesta che fai spesso, poi `/nome …` la manda.", ["/scorciatoie", "/modelli"], "/scorciatoie"),
         new("uso", "💰 Costo di Claude", "`/uso` mostra la spesa di oggi e i limiti del piano.", ["/uso"], "/uso"),
         new("salute", "🩺 Salute del buddy", "`/salute` controlla Ollama, Claude, vault, repository e dove stanno le note private.", ["/salute"], "/salute"),
         new("commit", "✍ Messaggio di commit", "`/commit` scrive il messaggio dalle modifiche e avvisa dei file da non committare.", ["/commit"], "/commit"),
@@ -192,7 +192,7 @@ public static class FeatureCatalog
         new("settimana", "📅 La settimana", "Nella finestra del progetto, Settimana mette insieme commit, task, decisioni e persone sentite giorno per giorno.", ["page:week"], Advanced: true),
         new("sentita", "👥 Ultimo contatto", "`/sentita nome` segna che hai sentito qualcuno oggi; senza nome ti dice chi non senti da più tempo.", ["/sentita"], "/sentita", Advanced: true),
         new("prepara", "🗣 Prepara una conversazione", "`/prepara persona argomento` ti dà obiettivo, ordine e una bozza del primo messaggio.", ["/prepara"], Advanced: true),
-        new("chiedi", "📒 Cosa ci siamo detti", "`/chiedi domanda` risponde dal Registro e dalle call, citando le fonti.", ["/chiedi"], Advanced: true),
-        new("impegni", "✅ Impegni aperti", "`/impegni [nome]` elenca chi deve fare cosa.", ["/impegni"], "/impegni", Advanced: true),
+        new("registro", "📒 Il registro", "`/registro` elenca chi deve fare cosa; `/registro impegno Nome: cosa entro venerdì` lo segna; `/registro domanda` risponde dal Registro e dalle call, citando le fonti.",
+            ["/registro", "/chiedi", "/impegni", "/impegno", "/detto", "/accordo"], "/registro", Advanced: true),
     ];
 }

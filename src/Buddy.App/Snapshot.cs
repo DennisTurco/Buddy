@@ -198,10 +198,10 @@ internal static class Snapshot
             services.GetRequiredService<Buddy.Core.Claude.ClaudeUsage>(),
             Logo.Mascot(services.GetRequiredService<IOptions<BuddySettings>>().Value.Appearance, services.GetRequiredService<PetWindow>().Sprites));
         project.Show();
-        foreach (var view in new[] { "overview", "board", "archive", "manualtests", "webtests", "notes", "graph", "week", "flow", "costs", "decisions", "glossary", "people", "episodes", "profile", "calls", "registry", "commitments", "prs" })
+        foreach (var view in new[] { "overview", "goals", "company", "board", "calendar", "archive", "manualtests", "webtests", "notes", "graph", "week", "flow", "costs", "decisions", "glossary", "people", "episodes", "profile", "calls", "registry", "commitments" })
         {
             project.ShowView(view);
-            if (view is "week" or "prs" or "flow")
+            if (view is "week" or "flow")
             {
                 await Task.Delay(TimeSpan.FromSeconds(4)); // git and gh answer in the background
                 await FlushAsync();
@@ -241,18 +241,6 @@ internal static class Snapshot
                 Save(project, Path.Combine(folder, "project-notes-images.png"));
             }
 
-            // The usage card folded to one line (the user's choice is put back afterwards).
-            if (view == "board")
-            {
-                var folded = SettingsStore.UsageFolded;
-                SettingsStore.UsageFolded = true;
-                project.ShowView(view);
-                project.RefreshUsage();
-                await FlushAsync();
-                Save(project, Path.Combine(folder, "project-board-usage-folded.png"));
-                SettingsStore.UsageFolded = folded;
-                project.RefreshUsage();
-            }
             if (view == "overview" && project.FindControl<ScrollViewer>("OverviewView") is { } overview)
             {
                 project.FindControl<Control>("HealthPanel")?.BringIntoView();

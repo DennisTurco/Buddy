@@ -25,11 +25,79 @@ public partial class ProjectWindow
     /// <summary>The last failure for a call (relative path → message), shown on its card until a retry.</summary>
     private readonly Dictionary<string, string> _callErrors = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>A call in the side panel: what Claude wrote above the transcript (summary, decisions, open points), the actions apart.</summary>
+    private static string PanelSections(CallTranscript call)
+    {
+        var text = new StringBuilder();
+        var skip = false;
+        var lines = call.Content.Replace("\r\n", "\n").Split('\n');
+        var start = 0;
+        if (lines.Length > 0 && lines[0].Trim() == "---")
+        {
+            // Past the properties (date, people, state).
+            start = Array.FindIndex(lines, 1, l => l.Trim() == "---") + 1;
+        }
+
+        foreach (var line in lines.Skip(start))
+        {
+            if (line.StartsWith("## ", StringComparison.Ordinal))
+            {
+                var heading = line[3..].Trim();
+                if (heading.StartsWith("Trascrizione", StringComparison.OrdinalIgnoreCase))
+                {
+                    break; // the transcript itself: in the note
+                }
+
+                skip = heading.StartsWith("Azioni", StringComparison.OrdinalIgnoreCase); // ticked from the panel instead
+            }
+
+            if (!skip && !line.StartsWith("# ", StringComparison.Ordinal))
+            {
+                text.AppendLine(line);
+            }
+        }
+
+        return text.ToString().Trim();
+    }
+
+    /// <summary>The "- [ ]" lines of a call's Azioni, with their place in the note to tick them from the panel.</summary>
+    private static IReadOnlyList<PanelCheck> ActionChecks(string path)
+    {
+        string[] lines;
+        try
+        {
+            lines = File.Exists(path) ? File.ReadAllText(path).Replace("\r\n", "\n").Split('\n') : [];
+        }
+        catch (IOException)
+        {
+            return [];
+        }
+
+        var checks = new List<PanelCheck>();
+        var inActions = false;
+        for (var i = 0; i < lines.Length; i++)
+        {
+            if (lines[i].StartsWith("## ", StringComparison.Ordinal))
+            {
+                inActions = lines[i][3..].Trim().StartsWith("Azioni", StringComparison.OrdinalIgnoreCase);
+            }
+            else if (inActions && System.Text.RegularExpressions.Regex.Match(lines[i], @"^\s*- \[([ xX])\]\s*(.*)$") is { Success: true } box)
+            {
+                checks.Add(new PanelCheck(box.Groups[2].Value.Replace("**", ""), box.Groups[1].Value != " ", path, i, lines[i]));
+            }
+        }
+
+        return checks;
+    }
+
     private PageContent CallsPage(string filter)
     {
         // The project's calls and the company's (Comune/Trascrizioni, known by their full path).
         var calls = CallTranscripts.WithShared(_vault, _settings);
-        var shown = calls.Where(c => filter.Length == 0 || c.Content.Contains(filter, StringComparison.CurrentCultureIgnoreCase)).ToList();
+        // What still needs a hand first (to clean up, failed, actions left), then the rest; newest first within each.
+        int Rank(CallTranscript c) => _callsInProgress.Contains(c.RelativePath) || _callErrors.ContainsKey(c.RelativePath) || c.Pending ? 0 : c.OpenActions > 0 ? 1 : 2;
+        var shown = calls.Where(c => filter.Length == 0 || c.Content.Contains(filter, StringComparison.CurrentCultureIgnoreCase))
+            .OrderBy(Rank).ThenByDescending(c => c.Date).ToList();
         var cards = shown.Select(c =>
         {
             var chips = new List<Chip>();
@@ -58,7 +126,7 @@ public partial class ProjectWindow
 
             if (c.Actions > 0)
             {
-                chips.Add(new Chip($"☑ {c.Actions - c.OpenActions}/{c.Actions} azioni", c.OpenActions == 0 ? ChipKind.Good : ChipKind.Plain));
+                chips.Add(new Chip($"☑ {c.Actions - c.OpenActions}/{c.Actions} azioni", c.OpenActions == 0 ? ChipKind.Good : ChipKind.Warm));
             }
 
             if (_callTerms.TryGetValue(c.RelativePath, out var terms))
@@ -75,6 +143,10 @@ public partial class ProjectWindow
             return new PageCard(c.Title, c.Date == DateOnly.MinValue ? null : c.Date.ToString("dddd d MMMM yyyy", Italian), chips,
                 NoteLinks.ToMarkdown(body.Length > 700 ? body[..700] + " …" : body), c.RelativePath, "#6AB7C9")
             {
+                OpensPanel = true,
+                TaskId = c.Task,
+                PanelMarkdown = c.Summary.Length > 0 ? NoteLinks.ToMarkdown(PanelSections(c)) : null,
+                Checks = ActionChecks(Path.Combine(_settings.ProjectPath, c.RelativePath)),
                 Actions = c.Tasks.Take(MaxCallButtons).Select(t => new PageCardAction(
                     (t.IsAction ? "🛠 " : "🤔 ") + Short(t.Text, 46), // an action to do, or an open point
                     $"{(t.IsAction ? "Azione" : "Punto aperto")}: {t.Text}\n\nClaude ci lavora in chat: cerca nel codice e nel vault e ti propone la soluzione (senza modificare nulla).",

@@ -83,13 +83,6 @@ public static class SettingsStore
     private sealed record WindowState(
         double? Left = null, double? Top = null, double? BubbleWidth = null, double? BubbleHeight = null, string? ChatMode = null);
 
-    /// <summary>Whether the Claude usage card of the project window is folded to one line (a marker file).</summary>
-    public static bool UsageFolded
-    {
-        get => GetFlag("usage-folded");
-        set => SetFlag("usage-folded", value);
-    }
-
     /// <summary>Whether the project window's side bar is hidden, to give the page all the width (a marker file).</summary>
     public static bool SidebarCollapsed
     {

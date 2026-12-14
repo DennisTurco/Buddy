@@ -11,24 +11,47 @@ public partial class ProjectWindow
     /// <summary>The groups, in order; "" is the flow's group, with no heading. Your pages go in <see cref="PagesGroup"/>.</summary>
     private static readonly (string Key, string Title, string[] Pages)[] NavGroups =
     [
-        ("", "", ["overview", "company", "goals", "board", "archive"]),
-        ("test", "Test", ["manualtests", "webtests"]),
-        ("team", "Persone e accordi", ["people", "commitments", "registry", "calls", "decisions", "episodes", "aichanges"]),
-        ("knowledge", "Conoscenza", ["notes", "graph", "glossary"]),
-        ("trend", "Andamento", ["profile", "week", "flow", "costs", "prs", "features"]),
+        ("", "", ["overview", "objectives", "work", "tests", "progress"]),
+        ("team", "Persone e accordi", ["persons", "talks"]),
+        ("knowledge", "Conoscenza", ["notes", "reference"]),
         (PagesGroup, "Le tue pagine", []),
+        (MoreGroup, "Altro", ["graph", "aichanges", "features"]),
     ];
 
     private const string PagesGroup = "pages";
+
+    /// <summary>The pages seldom needed: folded every time the window opens, whatever was left last time.</summary>
+    private const string MoreGroup = "more";
+
+    /// <summary>Whether Altro was unfolded in this window (never remembered, see <see cref="MoreGroup"/>).</summary>
+    private bool _moreOpen;
+
+    private bool GroupClosed(string group) => group == MoreGroup ? !_moreOpen : SettingsStore.NavGroupClosed(group);
+
+    private void SetGroupClosed(string group, bool closed)
+    {
+        if (group == MoreGroup)
+        {
+            _moreOpen = !closed;
+        }
+        else
+        {
+            SettingsStore.SetNavGroupClosed(group, closed);
+        }
+    }
     private const string HeaderPrefix = "group:";
 
     /// <summary>Every page with its badge, as the last render computed them (the groups are laid out from these).</summary>
     private IReadOnlyList<NavItem> _navPages = [];
 
+    /// <summary>The side bar's pages top to bottom, folded groups included: Ctrl+1…9 opens the first nine.</summary>
+    private IReadOnlyList<string> _navOrder = [];
+
     /// <summary>A folded group open for the moment because the page on screen is in it (see <see cref="OpenGroupOf"/>).</summary>
     private string? _forcedOpenGroup;
 
     private static string GroupOf(string page) =>
+        IsTab(page) ? GroupOf(NavKeyOf(page)) :
         NavGroups.FirstOrDefault(g => g.Pages.Contains(page)).Key
         ?? (page.StartsWith(PagePrefix, StringComparison.Ordinal) ? PagesGroup : "");
 
@@ -51,7 +74,7 @@ public partial class ProjectWindow
             }
 
             // Folded, unless the page on screen was opened from elsewhere (Ctrl+K, Ctrl+1…9, a link) while it was.
-            var open = !SettingsStore.NavGroupClosed(key) || key == _forcedOpenGroup;
+            var open = !GroupClosed(key) || key == _forcedOpenGroup;
             // Group headings in small capitals (styled as overline): they name a group, they are not a page.
             items.Add(new NavItem(HeaderPrefix + key, title.ToUpper(System.Globalization.CultureInfo.GetCultureInfo("it-IT")), open ? "" : FoldedBadge(pages), IsHeader: true, IsOpen: open));
             if (open)
@@ -60,8 +83,9 @@ public partial class ProjectWindow
             }
         }
 
+        _navOrder = NavGroups.SelectMany(g => _navPages.Where(p => GroupOf(p.Key) == g.Key && p.Key != NewPageKey)).Select(p => p.Key).ToList();
         Nav.ItemsSource = items;
-        Nav.SelectedItem = items.FirstOrDefault(n => n.Key == _view);
+        Nav.SelectedItem = items.FirstOrDefault(n => n.Key == NavKeyOf(_view));
         BuildRail();
     }
 
@@ -74,7 +98,7 @@ public partial class ProjectWindow
         SideRailList.ItemsSource = _navPages.Where(p => p.Key != NewPageKey).Select(p =>
         {
             var group = GroupOf(p.Key);
-            var item = new RailItem(p.Key, IconOf(p.Label), TextOf(p.Label), p.Badge, p.Key == _view,
+            var item = new RailItem(p.Key, IconOf(p.Label), TextOf(p.Label), p.Badge, p.Key == NavKeyOf(_view),
                 StartsGroup: lastGroup is not null && group != lastGroup);
             lastGroup = group;
             return item;
@@ -160,14 +184,14 @@ public partial class ProjectWindow
     private void OpenGroupOf(string page)
     {
         var group = GroupOf(page);
-        _forcedOpenGroup = group.Length > 0 && SettingsStore.NavGroupClosed(group) ? group : null;
+        _forcedOpenGroup = group.Length > 0 && GroupClosed(group) ? group : null;
     }
 
     private void ToggleNavGroup(string headerKey)
     {
         var group = headerKey[HeaderPrefix.Length..];
-        var open = !SettingsStore.NavGroupClosed(group) || group == _forcedOpenGroup;
-        SettingsStore.SetNavGroupClosed(group, open);
+        var open = !GroupClosed(group) || group == _forcedOpenGroup;
+        SetGroupClosed(group, open);
         if (group == _forcedOpenGroup)
         {
             _forcedOpenGroup = null; // folded again by hand: it stays folded, the page stays on screen

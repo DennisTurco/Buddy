@@ -6,14 +6,6 @@ using Buddy.Core.Vault;
 
 namespace Buddy.App.Project;
 
-/// <summary>A step in the flow bar of the overview: its share of all items.</summary>
-public sealed record SegmentView(string Label, int Count, IBrush Accent)
-{
-    public Avalonia.Controls.GridLength Width => new(Math.Max(Count, 0), Avalonia.Controls.GridUnitType.Star);
-
-    public string Text => $"{Label} {Count}";
-}
-
 /// <summary>One week of the activity chart: items added and tasks closed, with bar heights in pixels.</summary>
 public sealed record WeekView(string Label, int Added, int Closed, double AddedHeight, double ClosedHeight, bool IsCurrent)
 {

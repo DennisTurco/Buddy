@@ -238,8 +238,14 @@ public class MentorBehaviourTests
         using var mentor = Mentor(conversation, settings, new StoppedClock(LateMonday));
 
         var names = conversation.Commands.All.Where(c => c.Group == CommandGroup.Mentor).Select(c => c.Name).ToList();
-        Assert.That(names, Is.SupersetOf(new[] { "/checkin", "/checkout", "/pillola", "/ripasso", "/chiacchiera", "/retro",
-            "/focus", "/andamento", "/competenze", "/obiettivi", "/mentore", "/salta" }));
+        Assert.That(names, Is.SupersetOf(new[] { "/checkin", "/checkout", "/pillola", "/chiacchiera", "/retro",
+            "/focus", "/andamento", "/obiettivi", "/ricorda", "/mentore", "/salta" }));
+        // Now a word after another command: still run when typed, no longer suggested.
+        foreach (var old in new[] { "/ripasso", "/resoconto", "/rifletti", "/controlla-fatti", "/backup", "/funzioni", "/competenze" })
+        {
+            Assert.That(names, Does.Not.Contain(old));
+            Assert.That(conversation.Commands.Find(old), Is.Not.Null, old);
+        }
         Assert.That(conversation.Commands.Find("/lavora")?.Command.Hidden, Is.True);
 
         await conversation.SendAsync("/mentore");
@@ -247,6 +253,9 @@ public class MentorBehaviourTests
         var help = conversation.Entries.Concat(conversation.SideEntries).Last(e => e.Speaker == Speaker.Mentor).Text;
         Assert.That(names, Has.All.Matches<string>(name => help.Contains(name)));
         Assert.That(conversation.Entries.Any(e => e.Speaker == Speaker.User && e.Text == "/mentore"), Is.True);
+        await conversation.SendAsync("/mentore funzioni");
+        Assert.That(conversation.Entries.Concat(conversation.SideEntries).Last(e => e.Speaker == Speaker.Mentor).Text,
+            Does.Contain("Le funzioni che usi"), "/mentore funzioni runs the old /funzioni");
     }
 
     [Test]

@@ -64,6 +64,28 @@ public static partial class ManualTestReport
             }
         }
 
+        Save(path, body.ToString());
+    }
+
+    /// <summary>A plain report in Word: a title, a subtitle, then headings and lines (indented when nested).</summary>
+    public static void WriteDocx(string path, string title, string? subtitle, IEnumerable<(string Text, bool Heading, bool Indented)> lines)
+    {
+        var body = new StringBuilder(Paragraph(title, "Title"));
+        if (subtitle is not null)
+        {
+            body.Append(Paragraph(subtitle, "Subtitle"));
+        }
+
+        foreach (var (text, heading, indented) in lines)
+        {
+            body.Append(heading ? Paragraph(text, "Heading2") : Paragraph(text, null, indent: indented ? 720 : 0));
+        }
+
+        Save(path, body.ToString());
+    }
+
+    private static void Save(string path, string body)
+    {
         var directory = Path.GetDirectoryName(Path.GetFullPath(path));
         if (directory is not null)
         {

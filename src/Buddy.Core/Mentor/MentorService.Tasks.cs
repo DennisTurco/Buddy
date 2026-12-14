@@ -118,6 +118,27 @@ public sealed partial class MentorService
     }
 
     /// <summary>
+    /// Once a day: the tasks due tomorrow or already late ([scadenza:: …]) and those whose [dopo:: …] tasks were closed
+    /// since yesterday, so a deadline or a task free to start is not found out too late.
+    /// </summary>
+    internal void PostDeadlines()
+    {
+        var today = DateOnly.FromDateTime(Now);
+        if (!_vault.IsAvailable || _state.DeadlinesNudgedOn == today)
+        {
+            return;
+        }
+
+        _state.DeadlinesNudgedOn = today;
+        SaveState();
+        var text = Deadlines.Message(ProjectBoard.Load(_vault, _settings.TaskIdPattern), today);
+        if (text is not null)
+        {
+            _conversation.Suggest(text.Value.Text, [.. text.Value.Ids.Take(3).Select(id => new ChatAction($"Scheda di {id}", $"/stato {id}"))]);
+        }
+    }
+
+    /// <summary>
     /// Once a day, on a weekday: the open cards that depend on someone ([chi:: Chicca]), the waiting ones first, with
     /// their role and, from the Persone note, when and how to reach them. So "sentire Chicca" is not forgotten.
     /// </summary>

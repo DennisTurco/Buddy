@@ -89,6 +89,30 @@ public class VaultPagesAndPeopleTests
     }
 
     [Test]
+    public void A_decision_taken_for_now_comes_back_on_its_review_day_and_its_line_is_edited_in_place()
+    {
+        Directory.CreateDirectory(Vault);
+        var path = Path.Combine(Vault, "Decisioni.md");
+        var line = Decisions.Format(new DateOnly(2026, 11, 6), "Prezzo a licenza", "per ora", "NUSR-2367", new DateOnly(2027, 1, 10));
+        File.WriteAllText(path, "# Decisioni\n\n## Voci\n\n" + line + "\n- 2026-10-19 · Altro — Perché: x\n");
+        Assert.That(line, Does.EndWith("· NUSR-2367 [rivedere:: 2027-01-10]"));
+
+        var d = Decisions.Parse(File.ReadAllText(path), Pattern)[0];
+        Assert.That((d.What, d.Why, d.TaskId, d.Review), Is.EqualTo(("Prezzo a licenza", "per ora", "NUSR-2367", (DateOnly?)new DateOnly(2027, 1, 10))));
+        Assert.That(d.IsDue(new DateOnly(2027, 1, 9)), Is.False);
+        Assert.That(d.IsDue(new DateOnly(2027, 1, 10)), Is.True);
+
+        // ✏ Modifica: the same date, the line replaced where it is, the review date taken away.
+        VaultWriter.ReplaceBlock(path, d.Raw, Decisions.Format(d.Date!.Value, "Prezzo ad abbonamento", "deciso con Fra", d.TaskId));
+        var after = Decisions.Parse(File.ReadAllText(path), Pattern);
+        Assert.That(after.Select(x => x.What), Is.EqualTo(new[] { "Prezzo ad abbonamento", "Altro" }));
+        Assert.That(after[0].Review, Is.Null);
+
+        var term = Glossary.Parse("## Termini\n\n- **POS** — punto vendita · [[Casse]]\n")[0];
+        Assert.That((term.Meaning, term.Written, term.Raw), Is.EqualTo(("punto vendita", "punto vendita · [[Casse]]", "- **POS** — punto vendita · [[Casse]]")));
+    }
+
+    [Test]
     public void Glossary_terms_keep_their_meaning_and_links()
     {
         var terms = Glossary.Parse("""

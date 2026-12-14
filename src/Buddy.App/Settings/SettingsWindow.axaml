@@ -244,6 +244,16 @@
                                 <Button DockPanel.Dock="Right" Content="Sfoglia…" Click="OnBrowseSharedNotesClick" />
                                 <TextBox Text="{Binding SharedNotesPath}" PlaceholderText="Nessuna (facoltativa)" />
                             </DockPanel>
+                            <TextBlock Text="Massimo di card per colonna (0 = nessun limite)" Classes="hint" Margin="0,6,0,2"
+                                       ToolTip.Tip="Oltre questo numero la colonna della Bacheca diventa arancione e lo dice in alto: troppi task insieme rallentano ciascuno" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="In corso" VerticalAlignment="Center" />
+                                <NumericUpDown Value="{Binding LimitInProgress}" Minimum="0" Maximum="50" Increment="1" FormatString="0" Width="110" />
+                                <TextBlock Text="Da controllare" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                <NumericUpDown Value="{Binding LimitToReview}" Minimum="0" Maximum="50" Increment="1" FormatString="0" Width="110" />
+                                <TextBlock Text="Da fare" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                <NumericUpDown Value="{Binding LimitTodo}" Minimum="0" Maximum="200" Increment="1" FormatString="0" Width="110" />
+                            </StackPanel>
                         </StackPanel>
 
                         <TextBlock Grid.Row="3" Text="Template del flusso" Classes="label"
@@ -413,7 +423,7 @@
                             </Grid>
                             <Grid ColumnDefinitions="56,210,*">
                                 <CheckBox IsChecked="{Binding LocalAi.SortSuggestions}" VerticalAlignment="Top" />
-                                <TextBlock Grid.Column="1" Text="/suggerisci" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Grid.Column="1" Text="Anteprima degli appunti" FontWeight="SemiBold" TextWrapping="Wrap" />
                                 <TextBlock Grid.Column="2" TextWrapping="Wrap" Text="Propone dove spostare ogni appunto aperto (To-Do, Da valutare, In attesa, Rifiutare). Non sposta niente." />
                             </Grid>
                             <Grid ColumnDefinitions="56,210,*">

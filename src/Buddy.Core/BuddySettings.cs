@@ -91,6 +91,15 @@ public sealed class BuddySettings
     /// </summary>
     public string FlowTemplatePath { get; set; } = "";
 
+    /// <summary>Most tasks In corso before the column warns (several at once slow each one down); 0 = no limit.</summary>
+    public int LimitInProgress { get; set; } = 2;
+
+    /// <summary>Most items in Da controllare before the column warns (reviews piling up); 0 = no limit.</summary>
+    public int LimitToReview { get; set; } = 3;
+
+    /// <summary>Most tasks in Da fare before the column warns (time to sort or reject some); 0 = no limit.</summary>
+    public int LimitTodo { get; set; }
+
     /// <summary>False until the first-run wizard (name, interests, personality, journal) has been completed.</summary>
     public bool FirstRunCompleted { get; set; }
 

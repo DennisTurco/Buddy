@@ -115,6 +115,10 @@ public sealed partial class Conversation
         var actions = new List<ChatAction>();
 
         sb.AppendLine(task is null ? "- Nessun task nel nome del ramo git." : $"- 📌 Task: **{task}**");
+        if (task is not null)
+        {
+            actions.Add(new ChatAction("Scheda del task", $"/stato {task.Id}", "Le note del progetto che lo citano"));
+        }
 
         var saved = Archive?.List(30) ?? [];
         var last = (task is null ? null : saved.FirstOrDefault(c => c.Title.Contains(task.Id, StringComparison.OrdinalIgnoreCase)
@@ -140,6 +144,7 @@ public sealed partial class Conversation
                 : $"- ✏ {changes.Count} file modificati non ancora committati: {string.Join(", ", changes.Take(5).Select(c => $"`{Path.GetFileName(c.Path)}`"))}{(changes.Count > 5 ? "…" : "")}");
             if (changes.Count > 0)
             {
+                actions.Add(new ChatAction("Modifiche per area", "/modifiche", "I file modificati, raggruppati per area"));
                 actions.Add(new ChatAction("Bozza del commit", "/commit"));
             }
         }
@@ -149,6 +154,11 @@ public sealed partial class Conversation
             sb.AppendLine(tests.Done == tests.Total
                 ? $"- 🧪 Test manuali: tutti fatti ({tests.Total}/{tests.Total}) ✅"
                 : $"- 🧪 Test manuali: {tests.Done}/{tests.Total} fatti, ne mancano {tests.Total - tests.Done}.");
+        }
+
+        if (_options.Value.AlwaysIncludedNotes.Count > 0)
+        {
+            actions.Add(new ChatAction("Note di oggi", "/oggi", "Le note sempre incluse (Stato attuale…)"));
         }
 
         Add(new ChatEntry(Speaker.User, input));

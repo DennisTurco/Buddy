@@ -53,10 +53,10 @@ public class WorkModeTests
             Assert.That(told, Is.EqualTo(WorkModes.Strategy));
             Assert.That(settings.WorkMode, Is.EqualTo(WorkModes.Strategy));
             Assert.That(window.CurrentView, Is.EqualTo("overview"), "the board is not a strategy page");
-            Assert.That(pages, Does.Not.Contain("board").And.Not.Contain("manualtests"));
-            Assert.That(pages, Does.Contain("overview").And.Contain("goals"));
+            Assert.That(pages, Does.Not.Contain("work").And.Not.Contain("tests"), "Bacheca and Test are of the execution");
+            Assert.That(pages, Does.Contain("overview").And.Contain("objectives"));
             Assert.That(window.StrategyPanel.IsVisible, Is.True);
-            Assert.That(window.OverviewTop.IsVisible, Is.False, "the flow's charts give way");
+            Assert.That(window.ChecksPanel.IsVisible, Is.False, "the periodic checks give way");
             Assert.That(((IEnumerable<StrategyLine>)window.StrategyDecisions.ItemsSource!).Single().Text, Does.Contain("B2B"));
             Assert.That(((IEnumerable<StrategyLine>)window.StrategyOpenPoints.ItemsSource!).Single().Text, Is.EqualTo("Prezzo: abbonamento o licenza?"));
 
@@ -68,9 +68,9 @@ public class WorkModeTests
             window.SetWorkMode(WorkModes.Execution);
             await Settle();
             pages = ((IEnumerable<NavItem>)window.Nav.ItemsSource!).Select(n => n.Key).ToList();
-            Assert.That(pages, Does.Contain("board"));
+            Assert.That(pages, Does.Contain("work"), "Bacheca, one entry for its tabs Attivi and Archivio");
             Assert.That(window.StrategyPanel.IsVisible, Is.False);
-            Assert.That(window.OverviewTop.IsVisible, Is.True);
+            Assert.That(window.ChecksPanel.IsVisible, Is.True);
         }
         finally
         {

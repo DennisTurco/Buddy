@@ -23,31 +23,43 @@ public partial class ProjectWindow : Window
 {
     private static readonly CultureInfo Italian = CultureInfo.GetCultureInfo("it-IT");
 
+    /// <summary>
+    /// Every page, in the side bar's order. The pages with tabs (see <see cref="TabbedPages"/>) come first with one entry
+    /// each; their tabs follow, kept here for their titles and for Ctrl+K, which opens a tab directly.
+    /// </summary>
     private static readonly (string Key, string Label, string Title)[] Views =
     [
         ("overview", "🏠  Panoramica", "Panoramica"),
-        ("board", "📋  Bacheca", "Bacheca"),
+        ("work", "📋  Bacheca", "Bacheca"),
+        ("objectives", "🎯  Obiettivi", "Obiettivi"),
+        ("tests", "🧪  Test", "Test"),
+        ("progress", "📈  Andamento", "Andamento"),
+        ("persons", "👥  Persone", "Persone"),
+        ("talks", "💬  Conversazioni", "Conversazioni"),
+        ("notes", "📚  Note", "Note"),
+        ("reference", "⚖  Decisioni e glossario", "Decisioni e glossario"),
+        ("graph", "🕸  Grafo", "Grafo delle note"),
+        ("aichanges", "🤖  Modifiche dell'AI", "Modifiche dell'AI"),
+        ("features", "🧭  Funzioni", "Le funzioni del buddy"),
+
         ("goals", "🎯  Obiettivi", "Obiettivi"),
         ("company", "🏢  Azienda", "Azienda"),
+        ("board", "📋  Bacheca", "Bacheca"),
         ("archive", "🗄  Archivio", "Archivio"),
+        ("calendar", "📅  Calendario", "Calendario"),
         ("manualtests", "🧪  Test manuali", "Test manuali"),
         ("webtests", "🌐  Test web", "Test web"),
-        ("notes", "📚  Note", "Note"),
-        ("graph", "🕸  Grafo", "Grafo delle note"),
         ("week", "📅  Settimana", "Settimana"),
         ("flow", "📈  Flusso", "Flusso del lavoro"),
         ("costs", "💳  Costi", "Costi di Claude"),
-        ("decisions", "⚖  Decisioni", "Decisioni"),
-        ("glossary", "📖  Glossario", "Glossario"),
+        ("profile", "🪞  Il mio profilo", "Il mio profilo"),
         ("people", "👥  Persone", "Persone"),
         ("episodes", "📓  Episodi", "Episodi"),
-        ("aichanges", "🤖  Modifiche dell'AI", "Modifiche dell'AI"),
-        ("profile", "🪞  Il mio profilo", "Il mio profilo"),
         ("calls", "🎙  Trascrizioni", "Trascrizioni delle call"),
         ("registry", "📒  Registro", "Registro: cosa ci si è detti"),
         ("commitments", "✅  Impegni", "Impegni"),
-        ("prs", "🔀  PR", "Pull request aperte"),
-        ("features", "🧭  Funzioni", "Le funzioni del buddy"),
+        ("decisions", "⚖  Decisioni", "Decisioni"),
+        ("glossary", "📖  Glossario", "Glossario"),
     ];
 
     /// <summary>The side bar's page labels (for tests: each emoji must be drawn as a line icon).</summary>
@@ -114,13 +126,6 @@ public partial class ProjectWindow : Window
         _projectMenu = new ContextMenu { Placement = PlacementMode.BottomEdgeAlignedLeft, PlacementTarget = ProjectSwitcher };
         ProjectSwitcher.ContextMenu = _projectMenu;
         ProjectSwitcher.Click += OnProjectSwitcherClick;
-        if (usage is not null)
-        {
-            usage.Changed += OnUsageChanged;
-            Closed += (_, _) => usage.Changed -= OnUsageChanged;
-        }
-
-        ShowUsage();
         ApplyPanelsCollapsed();
         _skills = ClaudeSkills.Installed(_settings);
 
@@ -255,6 +260,7 @@ public partial class ProjectWindow : Window
             }
         };
         KeyDown += OnWindowKeyDown;
+        TextInput += OnWindowTextInput;
         BoardView.SizeChanged += (_, _) => FitColumns();
         PageScroller.SizeChanged += (_, _) => FitPageCards();
         SetUpBoardDrag();
@@ -336,14 +342,27 @@ public partial class ProjectWindow : Window
             return;
         }
 
-        FeatureUsed?.Invoke("page:" + key);
+        key = TabToShow(key); // a page with tabs opens on the tab shown last
+
+        FeatureUsed?.Invoke("page:" + NavKeyOf(key));
         RememberBeforeView(key);
         _lastRealView = key;
         _view = key;
+        if (key != _view)
+        {
+            ClosePageDetail(); // a card of another page
+        }
+
         GenericView.IsVisible = IsGeneric(key);
         OverviewView.IsVisible = key == "overview";
         BoardPage.IsVisible = key == "board";
         ArchiveView.IsVisible = key == "archive";
+        CalendarView.IsVisible = key == "calendar";
+        if (key == "calendar")
+        {
+            RenderCalendar();
+        }
+
         NotesView.IsVisible = key == "notes";
         GraphView.IsVisible = key == "graph";
         if (PageFindBar.IsVisible && !(key is "notes" or "manualtests"))
@@ -366,6 +385,7 @@ public partial class ProjectWindow : Window
         ManualTestsView.IsVisible = key == "manualtests";
         WebTestsView.IsVisible = key == "webtests";
         ViewTitle.Text = TitleOf(key);
+        ShowPageTabs();
         UpdateSubtitle();
         if (IsGeneric(key))
         {
@@ -402,6 +422,15 @@ public partial class ProjectWindow : Window
         var manualByTask = _allManualTests.Where(d => d.TaskId is not null).GroupBy(d => d.TaskId!)
             .ToDictionary(g => g.Key, g => (Done: g.Sum(d => d.Done), Total: g.Sum(d => d.Total)));
 
+        var unchanged = _board is { } activityBoard ? CardActivity.Update(activityBoard, today) : new Dictionary<string, DateOnly>();
+        var context = new CardContext(
+            columns.Where(c => c.Key is not ("fatti" or "rifiutati")).SelectMany(c => c.Items).Select(i => i.Id).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase),
+            WorkTimer.Running(),
+            DayPlan.Today(_settings.ProjectPath, today).ToHashSet(StringComparer.Ordinal),
+            columns.Where(c => c.Key != "rifiutati").SelectMany(c => c.Items.Select(i => (Column: c.Key, Item: i)))
+                .Where(x => x.Item.Parent is not null).GroupBy(x => x.Item.Parent!, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => (g.Count(x => x.Column == "fatti"), g.Count()), StringComparer.OrdinalIgnoreCase));
+
         List<CardView> CardsOf(string key)
         {
             if (columns.FirstOrDefault(c => c.Key == key) is not { } column)
@@ -409,10 +438,11 @@ public partial class ProjectWindow : Window
                 return [];
             }
 
-            var cards = column.Items.Where(i => i.Matches(filter))
+            var cards = column.Items.Where(i => QuickNotes.Matches(i, filter))
                 .Where(i => _tagFilter is null || !Flow.Active.Contains(key) || i.TagList.Contains(_tagFilter, StringComparer.OrdinalIgnoreCase))
                 .Select(i => new CardView(i, column, today, PullRequestOf(i),
-                    i.Id is { } id && manualByTask.TryGetValue(id, out var manual) ? manual : null) { Root = _settings.ProjectPath });
+                    i.Id is { } id && manualByTask.TryGetValue(id, out var manual) ? manual : null,
+                    i.Id is { } seenId && unchanged.TryGetValue(seenId, out var since) ? since : null, context) { Root = _settings.ProjectPath });
             return key switch
             {
                 "todo" or "corso" => cards.OrderBy(c => c.Priority).ThenBy(c => c.Item.Date ?? DateOnly.MaxValue).ToList(),
@@ -424,6 +454,7 @@ public partial class ProjectWindow : Window
 
         var byKey = columns.ToDictionary(c => c.Key, c => CardsOf(c.Key));
         _cards = byKey.Values.SelectMany(c => c).ToList();
+        RestoreMarks();
         int Total(string key) => columns.FirstOrDefault(c => c.Key == key)?.Items.Count ?? 0;
         List<CardView> Shown(string key) => byKey.GetValueOrDefault(key) ?? [];
 
@@ -432,11 +463,14 @@ public partial class ProjectWindow : Window
         var waiting = columns.FirstOrDefault(c => c.Key == "attesa");
         BoardColumns.ItemsSource = columns.Where(c => Flow.Board.Contains(c.Key))
             .Select(c => c.Key == "todo" && waiting is not null
-                ? new ColumnView(c with { Items = c.Items.Concat(waiting.Items).ToList() }, Shown("todo").Concat(Shown("attesa")).ToList(), Flow.ColumnActions(c.Key, _skills))
-                : new ColumnView(c, Shown(c.Key), Flow.ColumnActions(c.Key, _skills)))
+                ? new ColumnView(c with { Items = c.Items.Concat(waiting.Items).ToList() }, Shown("todo").Concat(Shown("attesa")).ToList(), Flow.ColumnActions(c.Key, _skills), _settings.LimitTodo)
+                : new ColumnView(c, Shown(c.Key), Flow.ColumnActions(c.Key, _skills),
+                    c.Key switch { "corso" => _settings.LimitInProgress, "controllare" => _settings.LimitToReview, _ => 0 }))
             .ToList();
 
         FitColumns();
+
+        RenderSavedFilters();
 
         // Tag filter bar: every tag on the board, with its count.
         var boardTags = columns.Where(c => Flow.Active.Contains(c.Key)).SelectMany(c => c.Items)
@@ -449,77 +483,45 @@ public partial class ProjectWindow : Window
             ? []
             : boardTags.Prepend(new TagOption("Tutti", (Avalonia.Media.IBrush)Resources["Muted"]!, _tagFilter is null)).ToList();
 
-        // Archive
+        // Archive: the period picked on top narrows both lists (by the date on the card).
         var done = Shown("fatti");
-        DoneList.ItemsSource = done;
+        static string MonthOf(CardView c) => c.Item.Date is { } d ? $"{d:yyyy-MM}" : "";
+        bool InPeriod(CardView c, int days) => (days == 0 || c.Item.Date is { } d && today.DayNumber - d.DayNumber < days)
+                                               && (_archiveMonth is null || MonthOf(c) == _archiveMonth);
+        var archived = done.Concat(Shown("rifiutati")).ToList();
+        ArchivePeriods.ItemsSource = ArchivePeriodDays
+            .Select(x => new TagOption(x.Label, (Avalonia.Media.IBrush)Resources["Muted"]!, x.Days == _archiveDays && _archiveMonth is null,
+                archived.Count(c => (x.Days == 0 || c.Item.Date is { } d && today.DayNumber - d.DayNumber < x.Days))))
+            .ToList();
+        // The last twelve months with something closed, each with its totals.
+        ArchiveMonths.ItemsSource = done.Where(c => c.Item.Date is not null).GroupBy(MonthOf).OrderByDescending(g => g.Key).Take(12)
+            .Select(g =>
+            {
+                var first = g.First().Item.Date!.Value;
+                var hours = g.Sum(c => WorkTimer.Hours(c.Item.Worked) ?? 0);
+                var spent = g.Sum(c => c.Item.Cost ?? 0);
+                return new MonthChip(g.Key, $"{first.ToString("MMM yyyy", Italian)} · {g.Count()}",
+                    $"{g.Count()} task chiusi a {first.ToString("MMMM yyyy", Italian)}"
+                    + (hours > 0 ? $" · {WorkTimer.Format(TimeSpan.FromHours(hours))} misurate" : "")
+                    + (spent > 0 ? $" · {spent.ToString("0.00", Italian)} $ con Claude" : ""),
+                    g.Key == _archiveMonth);
+            }).ToList();
+        DoneList.ItemsSource = done.Where(c => InPeriod(c, _archiveDays)).ToList();
         var cost = columns.FirstOrDefault(c => c.Key == "fatti")?.Items.Sum(i => i.Cost ?? 0) ?? 0;
         var reworks = columns.FirstOrDefault(c => c.Key == "fatti")?.Items.Sum(i => i.Rework) ?? 0;
         DoneSummary.Text = Total("fatti") == 0
             ? "Ancora nessun task chiuso"
             : $"{Total("fatti")} task chiusi · costo Claude {cost.ToString("0.00", Italian)} $ · {reworks} rifacimenti";
-        RejectedList.ItemsSource = Shown("rifiutati");
+        RejectedList.ItemsSource = Shown("rifiutati").Where(c => InPeriod(c, _archiveDays)).ToList();
         RejectedSummary.Text = Total("rifiutati") == 0 ? "Nessuna idea scartata" : $"{Total("rifiutati")} idee scartate: Claude non le riproporrà";
 
-        // Overview
-        var unlocked = columns.FirstOrDefault(c => c.Key == "attesa")?.Items.Count(i => i.IsDue(today)) ?? 0;
-        var overdue = columns.FirstOrDefault(c => c.Key == "valutare")?.Items.Count(i => i.IsDue(today)) ?? 0;
-        var urgent = Shown("todo").Count(c => c.Priority == 1);
-        Tiles.ItemsSource = columns.Where(c => c.Key != "rifiutati").Select(c => new TileView(
-            c.Key,
-            $"{c.Icon} {c.Title}",
-            c.Items.Count.ToString(CultureInfo.InvariantCulture),
-            c.Key switch
-            {
-                "appunti" when c.Items.Count > 0 => "da smistare",
-                "valutare" when overdue > 0 => $"⏰ {overdue} da rivedere",
-                "todo" when urgent > 0 => $"🔥 {urgent} priorità alta",
-                "attesa" when unlocked > 0 => $"🔓 {unlocked} sbloccati",
-                "controllare" when c.Items.Count > 0 => "aspettano te",
-                "fatti" when cost > 0 => $"{cost.ToString("0.00", Italian)} $ di Claude",
-                _ => "",
-            },
-            Flow.Accent(c.Key),
-            c.Key == "fatti" ? "archive" : "board")).ToList();
-
-        var attention = new List<AttentionView>();
-        attention.AddRange(Shown("controllare").Select(c => new AttentionView(c, "🔍 Da rivedere e chiudere")));
-        attention.AddRange(Shown("valutare").Where(c => c.Item.IsDue(today)).Select(c => new AttentionView(c, "⏰ Valutazione scaduta")));
-        attention.AddRange(Shown("attesa").Where(c => c.Item.IsDue(today)).Select(c => new AttentionView(c, "🔓 Non aspetta più")));
-        attention.AddRange(Shown("todo").Where(c => c.Priority == 1).Select(c => new AttentionView(c, "🔥 Priorità alta")));
-        AttentionList.ItemsSource = attention;
+        // Overview: what needs you today, one line each; the counts are on the board and in Andamento.
+        RenderAttention(today, Shown, done);
         RenderHealth(today);
         RenderChecks(today);
-        var inbox = Total("appunti");
-        SortInboxButton.IsVisible = inbox > 0 && _skills.Contains("smista");
-        SortInboxButton.Content = Icons.Label($"🗂 Smista {(inbox == 1 ? "l'appunto" : $"i {inbox} appunti")} con Claude");
-        NothingUrgent.IsVisible = attention.Count == 0 && !SortInboxButton.IsVisible;
-
-        // Flow bar: how the items spread over the steps, and how much is done.
-        var segments = columns.Where(c => c.Items.Count > 0 && c.Key != "rifiutati")
-            .Select(c => new SegmentView(c.Title, c.Items.Count, Flow.Accent(c.Key))).ToList();
-        FlowBar.ColumnDefinitions.Clear();
-        FlowBar.Children.Clear();
-        foreach (var (segment, index) in segments.Select((x, i) => (x, i)))
-        {
-            FlowBar.ColumnDefinitions.Add(new ColumnDefinition(segment.Width));
-            var block = new Border { Background = segment.Accent, Margin = new Thickness(index == 0 ? 0 : 2, 0, 0, 0) };
-            ToolTip.SetTip(block, segment.Text);
-            Grid.SetColumn(block, index);
-            FlowBar.Children.Add(block);
-        }
-
-        FlowLegend.ItemsSource = segments;
-        var openItems = Flow.Active.Where(k => k != "appunti").Sum(Total);
-        CompletionText.Text = Total("fatti") + openItems == 0
-            ? ""
-            : $"{Total("fatti") * 100 / (Total("fatti") + openItems)}% dei task chiusi";
-        WeeksChart.ItemsSource = _board is null ? [] : Activity.Weeks(_board, today);
-
         var taskIds = _cards.Select(c => c.Item.Id).OfType<string>().ToHashSet(StringComparer.Ordinal);
         StatusList.ItemsSource = (_board?.Status ?? []).Select(s => new StatusView(s.Label, s.Value, taskIds)).ToList();
         StatusPanel.IsVisible = _board?.Status.Count > 0;
-        RecentList.ItemsSource = done.Take(3).ToList();
-        RecentPanel.IsVisible = done.Count > 0;
         RenderWorkModeOverview();
 
         // Notes: not while one is edited, replacing the list would change the selection and close the editor.
@@ -540,17 +542,20 @@ public partial class ProjectWindow : Window
 
         // Side bar
         var open = Flow.Active.Sum(Total);
-        _navPages = Views.Where(v => (!_settings.Assistant.SimpleMode || !SimpleMode.AdvancedPages.Contains(v.Key))
-                                     && (v.Key != "company" || SharedNotes.Has(_settings)) // only for a project of a company
-                                     && (v.Key == _view || (!SettingsStore.PageHidden(v.Key) && WorkModes.Shows(_settings.WorkMode, v.Key)))).Select(v => new NavItem(v.Key, v.Label, v.Key switch
+        string Badge(string key) => key switch
         {
             "board" when open > 0 => open.ToString(CultureInfo.InvariantCulture),
-            "archive" when Total("fatti") + Total("rifiutati") > 0 => (Total("fatti") + Total("rifiutati")).ToString(CultureInfo.InvariantCulture),
             "notes" => _notes.Count.ToString(CultureInfo.InvariantCulture),
             "manualtests" when _manualDocs.Count > 0 => $"{_manualDocs.Count(d => d.IsComplete)}/{_manualDocs.Count}",
             "webtests" when ScriptsList.ItemCount > 0 => ScriptsList.ItemCount.ToString(CultureInfo.InvariantCulture),
+            _ when TabsOf(key) is { } tabs => tabs.Select(t => Badge(t.Key)).FirstOrDefault(b => b.Length > 0) ?? "",
             _ => "",
-        })).Concat(CustomPageNav()).ToList();
+        };
+
+        // One entry per page with tabs, shown while one of its tabs may be (simple mode, work mode, Nascondi).
+        _navPages = Views.Where(v => !IsTab(v.Key) && PageAllowed(v.Key)
+                                     && (v.Key == NavKeyOf(_view) || !SettingsStore.PageHidden(v.Key)))
+            .Select(v => new NavItem(v.Key, v.Label, Badge(v.Key))).Concat(CustomPageNav()).ToList();
         _switchingView = true;
         BuildNav();
         if (IsGeneric(_view))
@@ -607,6 +612,7 @@ public partial class ProjectWindow : Window
             "overview" => $"{Greeting()} · {today} · cosa c'è da fare e cosa aspetta te",
             "board" => "Il flusso, da sinistra a destra. Click su una voce per i dettagli e le azioni con Claude.",
             "archive" => "Task chiusi e idee scartate",
+            "calendar" => "Scadenze, promemoria e revisioni del mese: trascina una voce su un altro giorno per spostarne la data",
             "manualtests" => "Le checklist da provare a mano: spunta i casi qui, finiscono nel file come - [x]",
             "webtests" => "Gli script del browser e gli screenshot delle verifiche",
             "graph" => $"{Graph.NodeCount} note, {Graph.EdgeCount} collegamenti · rotella per lo zoom, trascina per spostarti, click su una nota per aprirla, tasto destro per collegarla a un'altra",

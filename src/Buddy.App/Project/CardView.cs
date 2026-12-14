@@ -7,8 +7,12 @@ using Buddy.Core.Vault;
 namespace Buddy.App.Project;
 
 /// <summary>A board column as shown: title, count, accent colour, its buttons and the cards that pass the filter.</summary>
-public sealed class ColumnView(BoardColumn column, IReadOnlyList<CardView> cards, IReadOnlyList<FlowAction> actions)
+/// <param name="limit">Most cards before the column warns (see the settings); 0 = none.</param>
+public sealed class ColumnView(BoardColumn column, IReadOnlyList<CardView> cards, IReadOnlyList<FlowAction> actions, int limit = 0)
 {
+    /// <summary>More cards than the limit set for the column: its head says so and its edge turns amber.</summary>
+    public bool IsOverLimit => limit > 0 && Column.Items.Count > limit;
+
     public BoardColumn Column { get; } = column;
 
     public string Header => $"{Column.Icon}  {Column.Title}";
@@ -38,7 +42,14 @@ public sealed class ColumnView(BoardColumn column, IReadOnlyList<CardView> cards
     /// "14 da rivedere" in the column's head: the review dates that have passed, said once for the column instead of a
     /// red badge on every card.
     /// </summary>
-    public string OverdueText => Cards.Count(c => c.IsOverdue) is > 0 and var n ? $"{n} da rivedere" : "";
+    public string OverdueText =>
+        IsOverLimit ? Column.Key switch
+        {
+            "corso" => $"{Column.Items.Count} insieme: chiudine uno prima di iniziarne altri",
+            "controllare" => $"{Column.Items.Count} da rivedere, il massimo è {limit}: rivedine qualcuno prima di aggiungerne",
+            _ => $"{Column.Items.Count} card, il massimo è {limit}: smistane o rifiutane qualcuna",
+        }
+        : Cards.Count(c => c.IsOverdue) is > 0 and var n ? $"{n} da rivedere" : "";
 
     public bool HasOverdue => OverdueText.Length > 0;
 
@@ -60,8 +71,10 @@ public sealed class CardView : INotifyPropertyChanged
 
     /// <param name="pullRequest">The open PR of the card's task, if known: its CI (and review) becomes a chip.</param>
     /// <param name="manualTests">Cases ticked and total in the task's manual tests document, if it has one.</param>
+    /// <param name="unchangedSince">Since when the task has not changed (see <see cref="Buddy.Core.Vault.CardActivity"/>).</param>
+    /// <param name="board">What the card needs from the rest of the board: its blockers' state, its timer, today's plan.</param>
     public CardView(BoardItem item, BoardColumn column, DateOnly today, Buddy.Core.Repo.PullRequestInfo? pullRequest = null,
-        (int Done, int Total)? manualTests = null)
+        (int Done, int Total)? manualTests = null, DateOnly? unchangedSince = null, CardContext? board = null)
     {
         Item = item;
         Column = column;
@@ -92,6 +105,59 @@ public sealed class CardView : INotifyPropertyChanged
         {
             chips.Insert(0, new Chip($"🧪 {manual.Done}/{manual.Total}",
                 manual.Done == manual.Total ? ChipKind.Good : manual.Done > 0 ? ChipKind.Warm : ChipKind.Plain));
+        }
+
+        // In progress or waiting and not touched for days: said on the card (see CardActivity).
+        if (column.Key is "corso" or "attesa" && Buddy.Core.Vault.CardActivity.Label(unchangedSince, today) is { } stale)
+        {
+            StaleText = stale;
+            chips.Insert(0, new Chip("⏳ " + stale, ChipKind.Warm));
+        }
+
+        if (board is not null && !item.Done && !item.Rejected)
+        {
+            // [dopo:: T-004]: blocked while T-004 is open, then said to be free.
+            var open = item.After.Where(id => board.Open.Contains(id)).ToList();
+            Blockers = open;
+            if (open.Count > 0)
+            {
+                chips.Insert(0, new Chip("🔒 dopo " + string.Join(", ", open), ChipKind.Hot));
+            }
+            else if (item.After.Count > 0)
+            {
+                chips.Insert(0, new Chip("🔓 " + string.Join(", ", item.After) + " chiuso", ChipKind.Good));
+            }
+
+            if (item.Id is { } parent && board.Children?.TryGetValue(parent, out var children) == true)
+            {
+                Subtasks = children;
+                chips.Insert(0, new Chip($"☑ {children.Done}/{children.Total} sottotask", children.Done == children.Total ? ChipKind.Good : ChipKind.Plain));
+            }
+
+            if (item.Parent is { } of)
+            {
+                chips.Add(new Chip("↑ parte di " + of, ChipKind.Plain));
+            }
+
+            if (item.Id is { } planned && board.Planned.Contains(planned))
+            {
+                IsPlanned = true;
+                chips.Insert(0, new Chip("🎯 oggi", ChipKind.Good));
+            }
+
+            if (item.Id is { } timed && board.Timers.TryGetValue(timed, out var started))
+            {
+                TimerStarted = started;
+                chips.Insert(0, new Chip("⏱ in corso da " + Buddy.Core.Vault.WorkTimer.Format(DateTime.Now - started), ChipKind.Warm));
+            }
+        }
+
+        if (item.Worked is { } worked && TimerStarted is null)
+        {
+            var estimate = item.Field("stima", "estimate");
+            chips.RemoveAll(c => estimate is not null && c.Text == $"⏱ {estimate}");
+            chips.Add(new Chip(Buddy.Core.Vault.WorkTimer.Label(worked, estimate),
+                Buddy.Core.Vault.WorkTimer.Over(worked, estimate) ? ChipKind.Warm : ChipKind.Plain));
         }
 
         Chips = chips;
@@ -167,6 +233,25 @@ public sealed class CardView : INotifyPropertyChanged
 
     public IReadOnlyList<Chip> Chips { get; }
 
+    /// <summary>The open tasks it waits for ([dopo::]); empty when free.</summary>
+    public IReadOnlyList<string> Blockers { get; } = [];
+
+    public bool IsBlocked => Blockers.Count > 0;
+
+    /// <summary>Its subtasks ([parte:: this ID]): closed and total; null when it has none.</summary>
+    public (int Done, int Total)? Subtasks { get; }
+
+    public bool HasOpenSubtasks => Subtasks is { } s && s.Done < s.Total;
+
+    /// <summary>Among today's three (🎯 Pianifica la giornata).</summary>
+    public bool IsPlanned { get; }
+
+    /// <summary>When its timer started, while it runs.</summary>
+    public DateTime? TimerStarted { get; }
+
+    /// <summary>"ferma da 6 giorni" for a task in progress or waiting that has not changed; null otherwise.</summary>
+    public string? StaleText { get; }
+
     /// <summary>The open pull request of the card's task (GitHub or Azure Repos), when there is one.</summary>
     public Buddy.Core.Repo.PullRequestInfo? PullRequest { get; }
 
@@ -190,6 +275,44 @@ public sealed class CardView : INotifyPropertyChanged
     public string? Root { get; init; }
 
     private string? Folder => Root is null ? null : Path.GetDirectoryName(Path.Combine(Root, Column.NotePath));
+
+    private bool _isRenaming;
+
+    /// <summary>Its title is being edited on the board (double click), in a box in place of the text.</summary>
+    public bool IsRenaming
+    {
+        get => _isRenaming;
+        set
+        {
+            if (_isRenaming != value)
+            {
+                _isRenaming = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsRenaming)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsNotRenaming)));
+            }
+        }
+    }
+
+    public bool IsNotRenaming => !_isRenaming;
+
+    private bool _isMarked;
+
+    /// <summary>Chosen with Ctrl+click, to change several cards at once (the board's selection bar).</summary>
+    public bool IsMarked
+    {
+        get => _isMarked;
+        set
+        {
+            if (_isMarked != value)
+            {
+                _isMarked = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsMarked)));
+            }
+        }
+    }
+
+    /// <summary>The card's identity across a re-render (its ID, or its text without one).</summary>
+    public string Key => Item.Id ?? Column.Key + "\n" + Item.Raw;
 
     public bool IsSelected
     {
@@ -224,6 +347,13 @@ public sealed class CardView : INotifyPropertyChanged
             chips.Add(new Chip($"{(late ? "⏰" : "📅")} {item.DueLabel} {due.ToString("d MMM", Culture)}", kind));
         }
 
+        if (item.Deadline is { } deadline && !item.Done && !item.Rejected)
+        {
+            var days = deadline.DayNumber - today.DayNumber;
+            chips.Add(new Chip($"{(days < 0 ? "⏰ scaduto il" : "📅 scade")} {deadline.ToString("d MMM", Culture)}",
+                days <= 0 ? ChipKind.Hot : days <= 3 ? ChipKind.Warm : ChipKind.Plain));
+        }
+
         if (item.Field(Buddy.Core.Vault.Reminders.Field) is { } remind && DateOnly.TryParse(remind, CultureInfo.InvariantCulture, out var remindOn))
         {
             chips.Add(new Chip($"🔔 {remindOn.ToString("d MMM", Culture)}", remindOn <= today ? ChipKind.Warm : ChipKind.Plain));
@@ -241,7 +371,14 @@ public sealed class CardView : INotifyPropertyChanged
 
         if (item.Field("consiglio") is { } advice)
         {
-            chips.Add(new Chip($"consiglio {advice}", ChipKind.Plain));
+            // 🟢 / 🟡 / 🔴 as written by /valuta: said in words, coloured by the chip.
+            chips.Add(advice.Trim() switch
+            {
+                "🟢" => new Chip("consiglio: sì", ChipKind.Good),
+                "🟡" => new Chip("consiglio: forse", ChipKind.Warm),
+                "🔴" => new Chip("consiglio: no", ChipKind.Hot),
+                var other => new Chip($"consiglio: {other}", ChipKind.Plain),
+            });
         }
 
         if (item.Field("tipo", "type") is { } type)
@@ -275,3 +412,11 @@ public sealed record Chip(string Text, ChipKind Kind)
 
     public bool IsHot => Kind == ChipKind.Hot;
 }
+
+/// <summary>What a card needs from the rest of the board, read once per render.</summary>
+/// <param name="Open">IDs of the open tasks (not closed nor rejected).</param>
+/// <param name="Timers">Running timers: task → start.</param>
+/// <param name="Planned">Today's planned tasks.</param>
+/// <param name="Children">Subtasks per parent: how many are closed, of how many.</param>
+public sealed record CardContext(IReadOnlySet<string> Open, IReadOnlyDictionary<string, DateTime> Timers, IReadOnlySet<string> Planned,
+    IReadOnlyDictionary<string, (int Done, int Total)>? Children = null);
