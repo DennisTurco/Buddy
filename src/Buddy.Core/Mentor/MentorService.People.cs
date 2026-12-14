@@ -28,8 +28,9 @@ public sealed partial class MentorService
         }
 
         var call = CallTranscripts.Read(new VaultNote(relativePath.Trim(), await File.ReadAllTextAsync(file)));
-        var peopleFile = PeopleFile;
         var source = $"dalla call «{call.Title}»";
+        // A company call (in the shared notes): the people met there are the company's, their cards go in the shared Persone.
+        var shared = CallTranscripts.IsShared(relativePath.Trim()) && SharedNotes.Has(_settings);
         var me = Settings.UserName.Trim();
         bool IsMe(string name) => name.Equals("io", StringComparison.OrdinalIgnoreCase) || (me.Length > 0 && name.Equals(me, StringComparison.CurrentCultureIgnoreCase));
 
@@ -38,15 +39,17 @@ public sealed partial class MentorService
         var heard = new List<string>();
         foreach (var name in call.People.Where(n => !IsMe(n)))
         {
-            if (AddMissingPerson(peopleFile, name, source) is { } person)
+            if (AddMissingPerson(name, source, shared: shared) is { } person)
             {
                 added.Add(person.Name);
             }
 
             try
             {
-                var known = File.Exists(peopleFile) ? People.Find(People.Parse(File.ReadAllText(peopleFile)), name) : null;
+                var book = LoadPeople();
+                var known = book.Find(name);
                 if (call.Date != DateOnly.MinValue && known is not null && (known.LastContact is not { } last || last < call.Date)
+                    && book.FileOf(known) is var peopleFile
                     && AiChanges.Write(peopleFile, $"call «{call.Title}»", $"{known.Name} sentita il {call.Date:yyyy-MM-dd}",
                         () => People.MarkContacted(peopleFile, known.Name, call.Date)).Result is not null)
                 {
@@ -59,7 +62,7 @@ public sealed partial class MentorService
             }
         }
 
-        var all = File.Exists(peopleFile) ? People.Parse(File.ReadAllText(peopleFile)) : [];
+        var all = LoadPeople().All;
         var involved = call.People.Where(n => !IsMe(n)).Select(n => People.Find(all, n)).OfType<Person>()
             .Concat(People.Named(all, call.Content))
             .Where(p => !IsMe(p.Name))
@@ -84,13 +87,13 @@ public sealed partial class MentorService
 
         foreach (var person in findings.NewPeople.Where(p => !IsMe(p.Name)))
         {
-            if (AddMissingPerson(peopleFile, person.Name, source, person.Role, person.Description) is { } done)
+            if (AddMissingPerson(person.Name, source, person.Role, person.Description, shared) is { } done)
             {
                 added.Add(done.Name);
             }
         }
 
-        var (applied, proposed, actions) = ApplyCardChanges(findings.Changes, peopleFile, "di questa call", $"call «{call.Title}»", "call", call.Date);
+        var (applied, proposed, actions) = ApplyCardChanges(findings.Changes, "di questa call", $"call «{call.Title}»", "call", call.Date);
         if (applied.Count > 0)
         {
             text.AppendLine().AppendLine("**Schede aggiornate** (cosa importante):").AppendLine(string.Join("\n", applied.Select(a => "- " + a)));
@@ -114,15 +117,22 @@ public sealed partial class MentorService
         _conversation.PostMentor(text.ToString().TrimEnd() + AddedPeopleLine(added), actions: actions);
     }
 
-    /// <summary>The Persone note's path: the one in the vault, or a new "Persone.md" in the project folder.</summary>
-    private string PeopleFile =>
-        PeopleNote() is { } note ? Path.Combine(_settings.ProjectPath, note.RelativePath) : Path.Combine(_settings.ProjectPath, People.Note + ".md");
-
-    /// <summary>Adds a person met in an episode or a task to Persone when missing; null when already there or not possible.</summary>
-    private Person? AddMissingPerson(string peopleFile, string name, string source, string role = "", string description = "")
+    /// <summary>
+    /// Adds a person met in an episode or a task to Persone when missing (neither in the project's note nor in the
+    /// shared one); null when already there or not possible.
+    /// </summary>
+    /// <param name="shared">Met in a company call: written in the shared Persone note.</param>
+    private Person? AddMissingPerson(string name, string source, string role = "", string description = "", bool shared = false)
     {
         try
         {
+            var book = LoadPeople();
+            if (book.Find(name) is not null)
+            {
+                return null;
+            }
+
+            var peopleFile = shared ? book.SharedFile ?? SharedNotes.NewPath(_settings.SharedNotesPath, People.Note) : book.NewPersonFile;
             return AiChanges.Write(peopleFile, source, $"aggiunta a {People.Note}: {name.Trim()}",
                 () => People.EnsureExists(peopleFile, name, source, DateOnly.FromDateTime(Now), role, description)).Result;
         }
@@ -145,7 +155,7 @@ public sealed partial class MentorService
     /// </summary>
     internal async Task PrepareConversationAsync(string rest)
     {
-        var people = File.Exists(PeopleFile) ? People.Parse(File.ReadAllText(PeopleFile)) : [];
+        var people = LoadPeople().All;
         if (rest.Trim().Length == 0 || ConversationPrep.Split(people, rest) is not var (person, topic))
         {
             _conversation.PostMentor(people.Count == 0
@@ -185,14 +195,15 @@ public sealed partial class MentorService
             return "Formato: `/scheda Nome | rapporto, come comunicare o note | imposta, aggiungi o togli | valore`.";
         }
 
-        if (PeopleNote() is not { } note)
+        var book = LoadPeople();
+        if (!book.Exists)
         {
             return "Nel vault non c'è la nota «Persone».";
         }
 
         try
         {
-            var path = Path.Combine(_settings.ProjectPath, note.RelativePath);
+            var path = book.FileOf(person) ?? book.NewPersonFile;
             return AiChanges.Write(People.FileFor(path, field), "proposta accettata in chat", $"{person} · {field}: {DatedFacts.Strip(value)}",
                        () => People.ApplyChange(path, person, field, mode, value)).Result is { } done
                 ? $"👥 Scheda di **{done.Person.Display}** aggiornata ({field})."

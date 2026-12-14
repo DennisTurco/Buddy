@@ -30,9 +30,38 @@ public sealed partial record ProjectBoard(
 
     public const string StatusNote = "Stato attuale";
 
-    public static ProjectBoard Load(VaultIndex vault, string taskIdPattern)
+    public static ProjectBoard Load(VaultIndex vault, string taskIdPattern) => Load(vault.Notes, taskIdPattern);
+
+    /// <summary>
+    /// The board of a project that is not the active one (another of the company's), read from disk: only its flow
+    /// notes, so the vault's other notes are not read. Empty when the folder is missing.
+    /// </summary>
+    public static ProjectBoard LoadFolder(string folder, string taskIdPattern)
     {
-        var notes = vault.Notes.OrderBy(n => n.RelativePath, StringComparer.OrdinalIgnoreCase).ToList();
+        if (!Directory.Exists(folder))
+        {
+            return new ProjectBoard([], [], []);
+        }
+
+        var names = Flow.Select(f => f.Note).Append(StatusNote).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var notes = Directory.EnumerateFiles(folder, "*.md", SearchOption.AllDirectories)
+                .Where(f => names.Contains(Path.GetFileNameWithoutExtension(f))
+                            && !Path.GetRelativePath(folder, f).Split('/', '\\').Any(part => part.StartsWith('.')))
+                .Select(f => new VaultNote(Path.GetRelativePath(folder, f).Replace('\\', '/'), File.ReadAllText(f)))
+                .ToList();
+            return Load(notes, taskIdPattern);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new ProjectBoard([], [], []);
+        }
+    }
+
+    public static ProjectBoard Load(IEnumerable<VaultNote> vaultNotes, string taskIdPattern)
+    {
+        var notes = vaultNotes.OrderBy(n => n.RelativePath, StringComparer.OrdinalIgnoreCase).ToList();
         var idPattern = new Regex($"^(?:{taskIdPattern})$", RegexOptions.IgnoreCase);
 
         var columns = new List<BoardColumn>();

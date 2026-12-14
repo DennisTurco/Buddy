@@ -28,6 +28,7 @@ public partial class ProjectWindow : Window
         ("overview", "🏠  Panoramica", "Panoramica"),
         ("board", "📋  Bacheca", "Bacheca"),
         ("goals", "🎯  Obiettivi", "Obiettivi"),
+        ("company", "🏢  Azienda", "Azienda"),
         ("archive", "🗄  Archivio", "Archivio"),
         ("manualtests", "🧪  Test manuali", "Test manuali"),
         ("webtests", "🌐  Test web", "Test web"),
@@ -312,6 +313,7 @@ public partial class ProjectWindow : Window
         _graph = NoteGraph.Build(_board.Notes, _settings.TaskIdPattern);
         ApplyGraph();
         Render();
+        OpenTaskAfterSwitch();
 
         // Keep the note being read selected across reloads (while one is edited the list is left alone, see Render).
         if (_editedNote is not null)
@@ -539,6 +541,7 @@ public partial class ProjectWindow : Window
         // Side bar
         var open = Flow.Active.Sum(Total);
         _navPages = Views.Where(v => (!_settings.Assistant.SimpleMode || !SimpleMode.AdvancedPages.Contains(v.Key))
+                                     && (v.Key != "company" || SharedNotes.Has(_settings)) // only for a project of a company
                                      && (v.Key == _view || (!SettingsStore.PageHidden(v.Key) && WorkModes.Shows(_settings.WorkMode, v.Key)))).Select(v => new NavItem(v.Key, v.Label, v.Key switch
         {
             "board" when open > 0 => open.ToString(CultureInfo.InvariantCulture),

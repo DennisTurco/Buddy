@@ -14,10 +14,8 @@ public sealed partial class MentorService
 {
     // ---- Episodes -----------------------------------------------------------------------------------------------
 
-    private VaultNote? PeopleNote() =>
-        _vault.IsAvailable
-            ? _vault.Notes.Where(n => n.Title.Equals(People.Note, StringComparison.OrdinalIgnoreCase)).OrderBy(n => n.RelativePath.Length).FirstOrDefault()
-            : null;
+    /// <summary>The project's people and the shared ones (<see cref="PeopleBook"/>), read now.</summary>
+    private PeopleBook LoadPeople() => PeopleBook.Load(_vault, _settings);
 
     private string EpisodesPath => Episodes.PathFor(_settings);
 
@@ -53,17 +51,16 @@ public sealed partial class MentorService
         }
 
         // The people written in the episode who have no card get one now, so the analysis can already work on them.
-        var peopleFile = PeopleFile;
         var added = new List<string>();
         foreach (var name in episode.People)
         {
-            if (AddMissingPerson(peopleFile, name, $"dall'episodio «{episode.Title}»") is { } person)
+            if (AddMissingPerson(name, $"dall'episodio «{episode.Title}»") is { } person)
             {
                 added.Add(person.Name);
             }
         }
 
-        var all = File.Exists(peopleFile) ? People.Parse(File.ReadAllText(peopleFile)) : [];
+        var all = LoadPeople().All;
         var involved = episode.People.Select(n => People.Find(all, n)).OfType<Person>()
             .Concat(People.Named(all, $"{episode.Facts}\n{episode.Outcome}"))
             .DistinctBy(p => p.Name).ToList();
@@ -84,13 +81,13 @@ public sealed partial class MentorService
         // Colleagues the analysis found in the text or the screenshots, without a card: added with what the episode says.
         foreach (var person in findings.NewPeople)
         {
-            if (AddMissingPerson(peopleFile, person.Name, $"dall'episodio «{episode.Title}»", person.Role, person.Description) is { } done)
+            if (AddMissingPerson(person.Name, $"dall'episodio «{episode.Title}»", person.Role, person.Description) is { } done)
             {
                 added.Add(done.Name);
             }
         }
 
-        var (applied, proposed, actions) = ApplyCardChanges(findings.Changes, peopleFile, "di questo episodio",
+        var (applied, proposed, actions) = ApplyCardChanges(findings.Changes, "di questo episodio",
             $"episodio «{episode.Title}»", "episodio", episode.Date);
 
         try
@@ -390,15 +387,14 @@ public sealed partial class MentorService
             return;
         }
 
-        var peopleFile = PeopleFile;
-        var known = File.Exists(peopleFile) ? People.Parse(File.ReadAllText(peopleFile)) : [];
+        var known = LoadPeople().All;
         var added = new List<string>();
         foreach (var item in ProjectBoard.Load(_vault, _settings.TaskIdPattern).Columns
                      .Where(c => c.Key is not ("fatti" or "rifiutati"))
                      .SelectMany(c => c.Items))
         {
             if (item.Field(People.CardField) is { } name && People.Find(known, name) is null
-                && AddMissingPerson(peopleFile, name, item.Id is { } id ? $"dal task {id}" : $"dalla voce «{item.Title}»") is { } person)
+                && AddMissingPerson(name, item.Id is { } id ? $"dal task {id}" : $"dalla voce «{item.Title}»") is { } person)
             {
                 added.Add(person.Name);
                 known = [.. known, person];
@@ -418,9 +414,9 @@ public sealed partial class MentorService
     /// <param name="logSource">Where the changes come from, for the log of the AI's changes ("call «Rilascio»").</param>
     /// <param name="stampSource">The word dating what is written in the lists ("call" → "_(call 2026-11-20)_").</param>
     private (List<string> Applied, List<string> Proposed, List<ChatAction> Actions) ApplyCardChanges(
-        IEnumerable<CardChange> changes, string peopleFile, string source, string logSource, string stampSource, DateOnly day)
+        IEnumerable<CardChange> changes, string source, string logSource, string stampSource, DateOnly day)
     {
-        var peoplePath = File.Exists(peopleFile) ? peopleFile : null;
+        var book = LoadPeople();
         var applied = new List<string>();
         var actions = new List<ChatAction>();
         var proposed = new List<string>();
@@ -430,7 +426,8 @@ public sealed partial class MentorService
             var value = change.Field is "note" or "come comunicare" or "si occupa di" && change.Mode != "togli"
                 ? DatedFacts.Stamp(change.Value, stampSource, day == DateOnly.MinValue ? DateOnly.FromDateTime(Now) : day)
                 : change.Value;
-            if (change.Important && peoplePath is not null
+            var peoplePath = book.FileOf(change.Person);
+            if (change.Important && peoplePath is not null && File.Exists(peoplePath)
                 && AiChanges.Write(People.FileFor(peoplePath, change.Field), logSource, $"{change.Person} · {change.Field}: {change.Value}",
                     () => People.ApplyChange(peoplePath, change.Person, change.Field, change.Mode, value)) is ({ } done, var logged))
             {

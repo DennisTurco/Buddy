@@ -63,6 +63,11 @@ public sealed partial class MentorService
             lines.Add($"💬 in chat: {string.Join("; ", chats)}");
         }
 
+        if (CompanyCommitments(today) is { Count: > 0 } due)
+        {
+            lines.Add($"⏰ impegni tuoi {string.Join("; ", due)}");
+        }
+
         var (heard, careQuestion) = PeopleHeardToday(today);
         if (heard.Count > 0)
         {
@@ -84,16 +89,34 @@ public sealed partial class MentorService
     /// </summary>
     internal (IReadOnlyList<string> Heard, string CareQuestion) PeopleHeardToday(DateOnly today)
     {
-        var note = _vault.IsAvailable
-            ? _vault.Notes.Where(n => n.Title.Equals(People.Note, StringComparison.OrdinalIgnoreCase)).OrderBy(n => n.RelativePath.Length).FirstOrDefault()
-            : null;
-        var heard = note is null ? [] : People.Parse(note.Content).Where(p => p.LastContact == today).ToList();
+        var heard = LoadPeople().All.Where(p => p.LastContact == today).ToList();
         var care = heard.Where(p => p.NeedsCare).ToList();
         var question = care.Count == 0 ? ""
             : $"\n\n🤝 Oggi hai sentito {string.Join(" e ", care.Select(p => $"**{p.Display}**"))}"
               + $" (rapporto «{string.Join("», «", care.Select(p => p.Relationship).Distinct())}»): com'è andata? Cosa ha funzionato nel modo di comunicare? "
               + "Se il rapporto è cambiato, aggiornalo con ✏ Modifica nella pagina Persone.";
         return (heard.Select(p => p.Nicknames.Count > 0 ? p.Nicknames[0] : p.Name).ToList(), question);
+    }
+
+    /// <summary>The user's commitments late or due by tomorrow, of the whole company (see <see cref="CompanyNudges"/>).</summary>
+    private IReadOnlyList<string> CompanyCommitments(DateOnly today) =>
+        _vault.IsAvailable ? CompanyNudges.Commitments(Said.Company(_vault, _settings), Settings.UserName, today) : [];
+
+    /// <summary>What the morning greeting recalls of the company: the commitments due and, on Mondays, the goals left without work.</summary>
+    private string CompanyPriorities()
+    {
+        var today = DateOnly.FromDateTime(Now);
+        IReadOnlyList<string> goals = [];
+        IReadOnlyList<string> atRisk = [];
+        if (_vault.IsAvailable && SharedNotes.Has(_settings))
+        {
+            var name = string.IsNullOrWhiteSpace(_settings.ActivePreset) ? Path.GetFileName(_settings.ProjectPath.TrimEnd('/', '\\')) : _settings.ActivePreset;
+            var company = CompanyGoals.Load(_settings, ProjectBoard.Load(_vault, _settings.TaskIdPattern), name);
+            goals = CompanyNudges.GoalsWithoutWork(company, today);
+            atRisk = CompanyNudges.GoalsAtRisk(company, today);
+        }
+
+        return CompanyNudges.ForCheckIn(CompanyCommitments(today), goals, atRisk);
     }
 
     /// <summary>"## Obiettivi del trimestre" of Profilo.md, or null when it has none yet.</summary>

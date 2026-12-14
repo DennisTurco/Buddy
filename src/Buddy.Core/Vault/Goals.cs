@@ -3,10 +3,17 @@ using System.Text.RegularExpressions;
 namespace Buddy.Core.Vault;
 
 /// <summary>A goal of the Obiettivi note: "- **Nome** — perché conta" (the bold and the description are optional).</summary>
-public sealed record Goal(string Name, string Description);
+public sealed record Goal(string Name, string Description)
+{
+    /// <summary>Who follows it (a company goal's "Chi" column); empty when not said.</summary>
+    public string Who { get; init; } = "";
 
-/// <summary>One item of the flow under a goal, with the step it is in.</summary>
-public sealed record GoalItem(BoardItem Item, BoardColumn Column);
+    /// <summary>The intermediate milestones (a company goal's "Traguardi" column); empty when not said.</summary>
+    public string Milestones { get; init; } = "";
+}
+
+/// <summary>One item of the flow under a goal, with the step it is in and, for a company goal, the project it is in.</summary>
+public sealed record GoalItem(BoardItem Item, BoardColumn Column, string? Project = null);
 
 /// <summary>
 /// A goal with the board's items that serve it: closed, open (to do, waiting, in progress, to review) and ideas not
@@ -64,7 +71,7 @@ public static partial class Goals
         return goals;
     }
 
-    private static (string Name, string Remainder) Split(string text)
+    internal static (string Name, string Remainder) Split(string text)
     {
         foreach (var separator in new[] { " — ", " – ", " - ", ": " })
         {
@@ -107,7 +114,7 @@ public static partial class Goals
     /// <summary>The goal a card names, if any.</summary>
     public static string? GoalOf(BoardItem item) => item.Field(CardField, "goal")?.Trim() is { Length: > 0 } name ? name : null;
 
-    private static GoalProgress Progress(Goal goal, IEnumerable<GoalItem> items)
+    internal static GoalProgress Progress(Goal goal, IEnumerable<GoalItem> items)
     {
         var list = items.ToList();
         return new GoalProgress(goal,
@@ -116,7 +123,7 @@ public static partial class Goals
             list.Where(i => IdeaSteps.Contains(i.Column.Key)).ToList());
     }
 
-    private static bool Same(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.CurrentCultureIgnoreCase);
+    internal static bool Same(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.CurrentCultureIgnoreCase);
 
     /// <summary>The line to add to the note for a new goal.</summary>
     public static string Format(string name, string description) =>
@@ -126,5 +133,5 @@ public static partial class Goals
     private static partial Regex Item();
 
     [GeneratedRegex(@"\*\*(?<name>[^*]+)\*\*")]
-    private static partial Regex Bold();
+    internal static partial Regex Bold();
 }

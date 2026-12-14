@@ -11,7 +11,7 @@ public partial class ProjectWindow
     /// <summary>The groups, in order; "" is the flow's group, with no heading. Your pages go in <see cref="PagesGroup"/>.</summary>
     private static readonly (string Key, string Title, string[] Pages)[] NavGroups =
     [
-        ("", "", ["overview", "goals", "board", "archive"]),
+        ("", "", ["overview", "company", "goals", "board", "archive"]),
         ("test", "Test", ["manualtests", "webtests"]),
         ("team", "Persone e accordi", ["people", "commitments", "registry", "calls", "decisions", "episodes", "aichanges"]),
         ("knowledge", "Conoscenza", ["notes", "graph", "glossary"]),

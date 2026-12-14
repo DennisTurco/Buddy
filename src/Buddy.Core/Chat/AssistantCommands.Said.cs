@@ -12,11 +12,7 @@ public sealed partial class AssistantCommands
 {
     private static readonly CultureInfo Italian = CultureInfo.GetCultureInfo("it-IT");
 
-    private IReadOnlyList<Person> AllPeople() =>
-        vault.IsAvailable && vault.Notes.Where(n => n.Title.Equals(People.Note, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(n => n.RelativePath.Length).FirstOrDefault() is { } note
-            ? People.Parse(note.Content)
-            : [];
+    private IReadOnlyList<Person> AllPeople() => PeopleBook.Load(vault, Settings).All;
 
     /// <summary>The user's name as written in the registry: their name from the settings, or "io".</summary>
     private string Me => Settings.Mentor.UserName.Trim() is { Length: > 0 } name ? name : "io";
@@ -68,7 +64,8 @@ public sealed partial class AssistantCommands
     /// <summary>"/impegni [nome]": the open commitments, mine first, then who owes me what (late ones marked).</summary>
     public string Commitments(string name, DateOnly today)
     {
-        var open = vault.IsAvailable ? Said.All(vault, Settings.ProjectPath).Where(e => e.IsOpenCommitment).ToList() : [];
+        // The company's too: who owes what does not stop at this project.
+        var open = vault.IsAvailable ? Said.Company(vault, Settings).Where(e => e.IsOpenCommitment).ToList() : [];
         if (name.Trim().Length > 0)
         {
             var person = People.Find(AllPeople(), name);
@@ -84,7 +81,7 @@ public sealed partial class AssistantCommands
 
         string Line(SaidEntry e) =>
             $"- {(e.IsLate(today) ? "⚠ " : "")}{(e.Due is { } due ? $"**{due.ToString("d MMM", Italian)}** · " : "")}{e.Text}"
-            + $" *({(e.SourceTitle is { } source && source != Said.Note ? $"call «{source}», " : "")}{e.Date.ToString("d MMM", Italian)})*";
+            + $" *({(Said.SourceLabel(e) is var where && where != "registro" ? where + ", " : "")}{e.Date.ToString("d MMM", Italian)})*";
 
         var mine = open.Where(e => Said.IsMe(e.Who, Settings.Mentor.UserName)).OrderBy(e => e.Due ?? DateOnly.MaxValue).ToList();
         var others = open.Except(mine).GroupBy(e => e.Who.Length > 0 ? e.Who : "?").OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase);
@@ -104,6 +101,6 @@ public sealed partial class AssistantCommands
 
     /// <summary>The prompt behind "/chiedi …": the question with the registry, the calls and the people it is about.</summary>
     public string AskPrompt(string question, DateOnly today) =>
-        SaidQuery.Prompt(question, vault.IsAvailable ? Said.All(vault, Settings.ProjectPath) : [],
-            vault.IsAvailable ? CallTranscripts.List(vault) : [], AllPeople(), Settings.Mentor.UserName, Settings.ProjectPath, today);
+        SaidQuery.Prompt(question, vault.IsAvailable ? Said.Company(vault, Settings) : [],
+            vault.IsAvailable ? CallTranscripts.WithShared(vault, Settings) : [], AllPeople(), Settings.Mentor.UserName, Settings.ProjectPath, today);
 }

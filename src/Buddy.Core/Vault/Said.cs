@@ -25,6 +25,12 @@ public sealed record SaidEntry(
     /// <summary>The day a commitment was ticked ("[fatto:: 2026-11-24]", written by the Buddy), when known.</summary>
     public DateOnly? DoneOn { get; init; }
 
+    /// <summary>
+    /// Where it comes from when not the active project: "comune" (the shared registry) or another project of the same
+    /// company; then <see cref="Source"/> is the note's full path. Null: the active project.
+    /// </summary>
+    public string? Project { get; init; }
+
     public bool IsOpenCommitment => Kind == SaidKind.Impegno && !Done;
 
     public bool IsLate(DateOnly today) => IsOpenCommitment && Due is { } due && due < today;
@@ -90,7 +96,7 @@ public static partial class Said
 
     // ---- Reading ------------------------------------------------------------------------------------------------
 
-    /// <summary>Everything said, from the registry and the calls, newest first.</summary>
+    /// <summary>Everything said in the active project, from the registry and the calls, newest first.</summary>
     public static IReadOnlyList<SaidEntry> All(VaultIndex vault, string projectPath)
     {
         var entries = new List<SaidEntry>();

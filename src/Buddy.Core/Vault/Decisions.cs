@@ -50,6 +50,9 @@ public static partial class Decisions
         return decisions.OrderByDescending(d => d.Date ?? DateOnly.MinValue).ToList();
     }
 
+    /// <summary>The text of a new Decisioni note, with its empty list.</summary>
+    public const string Template = "# Decisioni\n\nScelte fatte e perché.\n\n## " + Section + "\n\n";
+
     /// <summary>The line to add to the note, in its format.</summary>
     public static string Format(DateOnly date, string what, string why, string? taskId) =>
         $"- {date:yyyy-MM-dd} · {what.ReplaceLineEndings(" ").Trim()} — Perché: {(why.Trim().Length == 0 ? "—" : why.ReplaceLineEndings(" ").Trim())}"

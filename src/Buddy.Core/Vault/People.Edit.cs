@@ -524,6 +524,35 @@ public static partial class People
         };
     }
 
+    /// <summary>
+    /// Moves a person's card from one Persone note to another (the project's to the company's): the section as it is,
+    /// with its id, so the private fields and whatever points at it still find the person. Refused when the other note
+    /// already has someone of that name (merge them first) or the card changed since <paramref name="expected"/>.
+    /// </summary>
+    public static void Move(string from, string to, string name, string? expected = null)
+    {
+        var (text, newline) = ReadNote(from);
+        if (Find(Parse(text), name) is not { } person)
+        {
+            throw new IOException($"«{name.Trim()}» non è più nelle {Note}: la nota è cambiata, riaprila.");
+        }
+
+        if (expected is not null && !SameSection(person.Raw, expected))
+        {
+            throw new VaultConflictException(Note);
+        }
+
+        if (File.Exists(to) && Find(Parse(File.ReadAllText(to)), person.Name) is not null)
+        {
+            throw new IOException($"«{person.Name}» c'è già nelle {Note} comuni: unisci a mano le due schede.");
+        }
+
+        var (start, end) = SectionOf(text, person);
+        var section = text[start..end].Trim('\n');
+        Add(to, section);
+        WriteNote(from, text[..start].TrimEnd('\n') + (end < text.Length ? "\n\n" + text[end..].TrimStart('\n') : "\n"), newline);
+    }
+
     private static (string Text, string Newline) ReadNote(string path)
     {
         var original = File.ReadAllText(path);

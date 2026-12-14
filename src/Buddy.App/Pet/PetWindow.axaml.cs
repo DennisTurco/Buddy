@@ -421,16 +421,8 @@ public partial class PetWindow : Window
     private void RebuildProjectsMenu()
     {
         ProjectsMenu.Items.Clear();
-        foreach (var preset in _settings.Presets)
+        foreach (var item in Project.ProjectMenu.Items(_settings, MenuItemToggleType.CheckBox, preset => PresetRequested?.Invoke(preset.Name), clickCurrent: true))
         {
-            var item = new MenuItem
-            {
-                Header = preset.Name,
-                ToggleType = MenuItemToggleType.CheckBox,
-                IsChecked = string.Equals(preset.Name, _settings.ActivePreset, StringComparison.OrdinalIgnoreCase),
-            };
-            ToolTip.SetTip(item, preset.ProjectPath);
-            item.Click += (_, _) => PresetRequested?.Invoke(preset.Name);
             ProjectsMenu.Items.Add(item);
         }
 

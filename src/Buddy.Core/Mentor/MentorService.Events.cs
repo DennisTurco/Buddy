@@ -58,8 +58,9 @@ public sealed partial class MentorService
             {
                 case MentorEvent.CheckIn:
                     Week.CheckIns++;
-                    var greeting = await GenerateAsync(MentorPrompts.CheckIn(Settings, Priorities()))
-                        ?? $"Buongiorno! 🌅 Priorità di oggi dal vault:\n\n{Priorities()}\n\nSu cosa vuoi concentrarti per rendere la giornata riuscita?";
+                    var priorities = Priorities() + CompanyPriorities();
+                    var greeting = await GenerateAsync(MentorPrompts.CheckIn(Settings, priorities))
+                        ?? $"Buongiorno! 🌅 Priorità di oggi dal vault:\n\n{priorities}\n\nSu cosa vuoi concentrarti per rendere la giornata riuscita?";
                     Ask(greeting, "check-in");
                     break;
 

@@ -199,11 +199,16 @@ public static class Memory
     /// </summary>
     /// <param name="projectPath">The project folder: notes missing are created there.</param>
     /// <param name="notes">The vault's notes, to find the existing Decisioni, Glossario, Appreso, Persone.</param>
+    /// <param name="sharedNotesPath">The shared notes folder: a person written in its Persone note is updated there.</param>
+    /// <param name="shared">A decision or a term for the whole company: written in the shared folder's note.</param>
     public static (string Line, AiChange? Change) Save(MemoryItem item, string projectPath, IReadOnlyList<VaultNote> notes, DateOnly today, string source,
-        string? conversationId)
+        string? conversationId, string? sharedNotesPath = null, bool shared = false)
     {
+        var toShared = shared && !string.IsNullOrWhiteSpace(sharedNotesPath) && item.Kind is "decisione" or "glossario";
+        var where = toShared ? $" ({SharedNotes.Label})" : "";
         string PathOf(string title) =>
-            notes.Where(n => n.Title.Equals(title, StringComparison.OrdinalIgnoreCase)).OrderBy(n => n.RelativePath.Length).FirstOrDefault() is { } note
+            toShared && title is Decisions.Note or Glossary.Note ? SharedNotes.NewPath(sharedNotesPath!, title)
+            : notes.Where(n => n.Title.Equals(title, StringComparison.OrdinalIgnoreCase)).OrderBy(n => n.RelativePath.Length).FirstOrDefault() is { } note
                 ? Path.Combine(projectPath, note.RelativePath)
                 : Path.Combine(projectPath, title + ".md");
         var reopen = conversationId is null ? "" : $" · `/riapri {conversationId}`";
@@ -223,7 +228,7 @@ public static class Memory
                     VaultWriter.InsertItemFirst(path, Decisions.Section,
                         Decisions.Format(today, item.Text, $"{item.Extra}{(item.Extra.Length > 0 ? " · " : "")}dalla {source}{reopen}", null));
                 });
-                return ($"⚖ In {Decisions.Note}: {item.Text}", change);
+                return ($"⚖ In {Decisions.Note}{where}: {item.Text}", change);
             }
 
             case "glossario":
@@ -231,12 +236,12 @@ public static class Memory
                 var path = PathOf(Glossary.Note);
                 var (added, change) = AiChanges.Write(path, source, summary,
                     () => Glossary.AddMissing(path, [new GlossaryTerm(item.Extra, DatedFacts.Stamp(item.Text, "conversazione", today), [])]));
-                return (added.Count > 0 ? $"📖 In {Glossary.Note}: {item.Extra}" : $"📖 «{item.Extra}» era già nel {Glossary.Note}.", change);
+                return (added.Count > 0 ? $"📖 In {Glossary.Note}{where}: {item.Extra}" : $"📖 «{item.Extra}» era già nel {Glossary.Note}{where}.", change);
             }
 
             case "persona":
             {
-                var path = PathOf(People.Note);
+                var path = PeopleBook.Load(notes, projectPath, sharedNotesPath).FileOf(item.Extra) ?? PathOf(People.Note);
                 if (!File.Exists(path))
                 {
                     return ($"👥 Nel vault non c'è la nota {People.Note}: la scheda di {item.Extra} non c'è.", null);
@@ -301,9 +306,10 @@ public static class Memory
     /// <summary>
     /// What the project remembers, for Claude at the start of a session: the goals, the latest decisions, the context, the open
     /// points and the things learned (newest first, a few each), so it does not ask again what was already settled.
-    /// Null when nothing is written yet.
+    /// Null when nothing is written yet. With <paramref name="sharedFolder"/>, also the company's decisions and where its
+    /// shared notes are (people, glossary), for Claude to read when needed.
     /// </summary>
-    public static string? Digest(IEnumerable<VaultNote> notes, int maxChars = MaxDigestChars)
+    public static string? Digest(IEnumerable<VaultNote> notes, int maxChars = MaxDigestChars, string? sharedFolder = null, string? projectPath = null)
     {
         var all = notes.ToList();
         string? Content(string title) =>
@@ -330,6 +336,17 @@ public static class Memory
             Add("Decisioni prese", Decisions.Parse(decisions, "(?!)").Take(12).Select(d => d.Raw));
         }
 
+        if (CompanyGoals.NotePath(sharedFolder, projectPath) is { } companyGoals && File.Exists(companyGoals))
+        {
+            Add("Obiettivi dell'azienda (note comuni)", CompanyGoals.Parse(File.ReadAllText(companyGoals)).Take(8)
+                .Select(g => $"- {g.Name}" + (g.Description.Length > 0 ? $" — {g.Description}" : "") + (g.Who.Length > 0 ? $" (lo segue: {g.Who})" : "")));
+        }
+
+        if (SharedNotes.Read(sharedFolder, Decisions.Note, projectPath) is { } shared)
+        {
+            Add("Decisioni dell'azienda (note comuni a più progetti)", Decisions.Parse(shared.Content, "(?!)").Take(8).Select(d => d.Raw));
+        }
+
         if (Content(ContextNote) is { } context)
         {
             Add("Contesto del progetto", Items(context, Section).Take(12));
@@ -348,6 +365,14 @@ public static class Memory
 
         var text = "Memoria del progetto (note del vault scritte dalle conversazioni passate; le decisioni valgono finché "
                    + "l'utente non dice il contrario, il contesto e le idee non sono task da implementare):\n\n" + string.Join("\n\n", parts);
+        if (SharedNotes.Has(sharedFolder, projectPath))
+        {
+            // Last, so a long memory cuts the decisions, not where to find the rest.
+            text = (text.Length > maxChars - 300 ? text[..(maxChars - 300)].TrimEnd() + "\n[…]" : text)
+                   + $"\n\nNote comuni dell'azienda (persone, glossario, decisioni valide per più progetti): {sharedFolder}. Leggile quando servono.";
+            return text;
+        }
+
         return text.Length > maxChars ? text[..maxChars].TrimEnd() + "\n[…]" : text;
     }
 

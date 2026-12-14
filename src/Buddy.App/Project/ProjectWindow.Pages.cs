@@ -15,7 +15,7 @@ namespace Buddy.App.Project;
 public partial class ProjectWindow
 {
     /// <summary>The built-in generic pages (also in <see cref="Views"/>).</summary>
-    private static readonly HashSet<string> GenericPages = ["goals", "week", "flow", "costs", "decisions", "glossary", "people", "episodes", "profile", "calls", "registry", "commitments", "prs", "aichanges", "features"];
+    private static readonly HashSet<string> GenericPages = ["goals", "company", "week", "flow", "costs", "decisions", "glossary", "people", "episodes", "profile", "calls", "registry", "commitments", "prs", "aichanges", "features"];
 
     private const string PagePrefix = "page:";
     private const string NewPageKey = "page:+";
@@ -56,6 +56,7 @@ public partial class ProjectWindow
             content = slow is not null ? await slow : key switch
             {
                 "goals" => GoalsPage(filter),
+                "company" => CompanyPage(filter),
                 "decisions" => DecisionsPage(filter),
                 "glossary" => GlossaryPage(filter),
                 "people" => PeoplePage(filter),
@@ -160,6 +161,10 @@ public partial class ProjectWindow
         {
             await EditPersonAsync(target[PersonTarget.Length..]);
         }
+        else if (target.StartsWith(ProjectTarget, StringComparison.Ordinal))
+        {
+            PresetRequested?.Invoke(target[ProjectTarget.Length..]); // another project of the company
+        }
         else if (target.StartsWith(EpisodeTarget, StringComparison.Ordinal))
         {
             await EditEpisodeAsync(target[EpisodeTarget.Length..]);
@@ -249,6 +254,9 @@ public partial class ProjectWindow
             case "person:note" when NoteTitled(People.Note) is { } peopleNote:
                 OpenInNotesView(peopleNote.RelativePath);
                 break;
+            case "person:note" when LoadPeople().SharedFile is { } sharedPeople:
+                Shell.Open(Buddy.Core.Context.Links.Obsidian(sharedPeople)); // only the shared note: it is outside the vault, Obsidian opens it
+                break;
             case "episode:new":
                 await NewEpisodeAsync();
                 break;
@@ -295,6 +303,12 @@ public partial class ProjectWindow
                 break;
             case "call:retry":
                 await RetryPendingCallsAsync();
+                break;
+            case CompanyMeetingAction:
+                PrepareCompanyMeeting();
+                break;
+            case CompanyFolderAction when SharedNotes.Has(_settings):
+                Shell.Open(_settings.SharedNotesPath);
                 break;
             case "call:folder":
                 var calls = Path.Combine(_settings.ProjectPath, CallTranscripts.Folder);

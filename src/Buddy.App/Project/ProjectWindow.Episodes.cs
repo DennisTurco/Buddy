@@ -79,7 +79,7 @@ public partial class ProjectWindow
             return await stub(episode);
         }
 
-        var people = NoteTitled(People.Note) is { } note ? People.Parse(note.Content) : [];
+        var people = LoadPeople().All;
         var names = people.Count == 0 ? "" : " — " + string.Join(", ", people.Select(p => p.Nicknames.Count > 0 ? p.Nicknames[0] : p.Name));
         // Screenshots (a chat, an email…) pasted with Ctrl+V or dropped: saved next to Episodi.md, in its Allegati folder.
         var folder = EpisodesFolder;

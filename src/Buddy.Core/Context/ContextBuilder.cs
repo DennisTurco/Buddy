@@ -125,16 +125,16 @@ public sealed class ContextBuilder(
     /// </summary>
     private void AppendPeople(StringBuilder sb, List<ContextSource> sources, Budget budget, string question)
     {
-        var note = vault.Notes.Where(n => n.Title.Equals(People.Note, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(n => n.RelativePath.Length).FirstOrDefault();
-        if (note is null)
+        // The project's people and the shared ones (the company's, common to its projects).
+        var book = PeopleBook.Load(vault, _settings);
+        if (!book.Exists)
         {
             return;
         }
 
         // Also the people named in the task blocks already picked ([chi:: Chicca]): "a che punto è la 2700?" can then
         // answer "aspetta Chicca, meglio sentirla la mattina".
-        var all = People.Parse(note.Content);
+        var all = book.All;
         var people = People.RelevantTo(all, question).Union(People.Named(all, sb.ToString())).ToList();
         if (people.Count == 0)
         {
@@ -153,8 +153,18 @@ public sealed class ContextBuilder(
                    + string.Join("\n", people.Select(WithEpisodes)) + "\n";
         if (budget.Used < _settings.MaxContextChars * 0.8 && budget.TryAppend(sb, text))
         {
-            sources.Add(new ContextSource(note.RelativePath, Links.Obsidian(Path.Combine(_settings.ProjectPath, note.RelativePath)),
-                Key: SearchSources.Key(SearchSourceKind.Vault, note.RelativePath)));
+            if (book.ProjectFile is { } projectFile && people.Any(p => !book.IsShared(p)))
+            {
+                var relative = Path.GetRelativePath(_settings.ProjectPath, projectFile);
+                sources.Add(new ContextSource(relative, Links.Obsidian(projectFile), Key: SearchSources.Key(SearchSourceKind.Vault, relative)));
+            }
+
+            if (book.SharedFile is { } sharedFile && people.Any(book.IsShared))
+            {
+                var relative = Path.GetRelativePath(_settings.SharedNotesPath, sharedFile);
+                sources.Add(new ContextSource(SearchSources.Label(SearchSourceKind.Shared, People.Note), Links.Obsidian(sharedFile),
+                    Key: SearchSources.Key(SearchSourceKind.Shared, relative)));
+            }
         }
     }
 

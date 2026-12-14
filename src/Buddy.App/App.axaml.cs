@@ -125,6 +125,7 @@ public partial class App : Application
         var conversation = _host.Services.GetRequiredService<Conversation>();
         conversation.Archive = new ConversationArchive(Path.Combine(SettingsStore.Folder, "conversations"));
         Buddy.Core.Vault.AiChanges.Folder = Path.Combine(SettingsStore.Folder, "ai-changes"); // "Modifiche dell'AI": what it wrote, to undo
+        Buddy.Core.Vault.GoalHistory.Path = Path.Combine(SettingsStore.Folder, "goal-history.json"); // the company goals week by week
         conversation.LogFolder = _logs.Folder;
         conversation.RestartRequested = () => Dispatcher.UIThread.Post(() => Restart());
 

@@ -45,7 +45,7 @@ public partial class ProjectWindow
         var diary = string.IsNullOrWhiteSpace(_settings.Mentor.JournalPath) ? null : Path.Combine(_settings.Mentor.JournalPath, "Diario");
 
         // Who you last heard on each day (only the latest contact per person is kept, in the Persone note).
-        var people = NoteTitled(People.Note) is { } peopleNote ? People.Parse(peopleNote.Content) : [];
+        var people = LoadPeople().All;
 
         // Not only the code: commitments done and taken, calls, agreements and decisions, episodes with colleagues.
         var said = Said.All(_vault, _settings.ProjectPath);

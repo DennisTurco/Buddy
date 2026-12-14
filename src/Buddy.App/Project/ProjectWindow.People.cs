@@ -10,16 +10,20 @@ namespace Buddy.App.Project;
 /// </summary>
 public partial class ProjectWindow
 {
+    /// <summary>The project's people and the shared ones (the company's, in the shared notes folder), read now.</summary>
+    private PeopleBook LoadPeople() => PeopleBook.Load(_vault, _settings);
+
     private PageContent PeoplePage(string filter)
     {
         var note = NoteTitled(People.Note);
-        var people = note is null ? [] : People.Parse(note.Content);
-        if (note is not null && people.Any(p => p.Id.Length == 0))
+        var book = LoadPeople();
+        var people = book.All;
+        foreach (var file in people.Where(p => p.Id.Length == 0).Select(book.FileOf).Distinct())
         {
             // Once per note: everyone gets a stable id (the vault watcher then shows the note as written).
             try
             {
-                People.EnsureIds(FullPath(note.RelativePath));
+                People.EnsureIds(file);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -30,7 +34,7 @@ public partial class ProjectWindow
         var others = _vault.Notes.Where(n => note is null || n.RelativePath != note.RelativePath).ToList();
         var onCards = _board is null ? [] : People.OnCards(_board, people);
         var episodes = Episodes.Read(Episodes.PathFor(_settings));
-        var said = Said.All(_vault, _settings.ProjectPath); // the registry and the calls: what each one said or owes
+        var said = Said.Company(_vault, _settings); // the registries and the calls, of the company's projects too: what each one said or owes
         var duplicates = People.LikelyDuplicates(people);
         var cards = people
             .Where(p => filter.Length == 0 || p.Raw.Contains(filter, StringComparison.CurrentCultureIgnoreCase))
@@ -48,6 +52,11 @@ public partial class ProjectWindow
                             ? ChipKind.Warm
                             : ChipKind.Plain),
                 };
+                if (book.IsShared(p))
+                {
+                    chips.Add(new Chip("comune", ChipKind.Plain)); // written in the shared notes, seen by the other projects too
+                }
+
                 if (p.Relationship.Length > 0)
                 {
                     chips.Add(new Chip($"🤝 {p.Relationship}", p.Relationship switch
@@ -146,10 +155,11 @@ public partial class ProjectWindow
                 {
                     Actions = [new PageCardAction("🧠 Cosa ci siamo detti", $"Claude riassume cosa ti sei detto con {p.Name}: accordi, impegni aperti, decisioni, con le fonti",
                         Buddy.Core.Vault.SaidQuery.Prompt($"Cosa ci siamo detti con {p.Name}? Accordi, impegni aperti (suoi e miei), decisioni e cose utili da ricordare, dalla più recente.",
-                            said, CallTranscripts.List(_vault), people, _settings.Mentor.UserName, _settings.ProjectPath, today)),
+                            said, CallTranscripts.WithShared(_vault, _settings), people, _settings.Mentor.UserName, _settings.ProjectPath, today)),
                         new PageCardAction("🏷 Alias…", $"Aggiungi altri nomi con cui compare {p.Name}: soprannomi, utente GitHub, nickname", "") { Local = PersonAliasAction + p.Name },
                         new PageCardAction("🔗 Unisci…", $"{p.Name} è scritta due volte? Scegli l'altra scheda: diventa un alias di questa e le informazioni si uniscono", "")
-                            { Local = PersonMergeAction + p.Name }],
+                            { Local = PersonMergeAction + p.Name },
+                        .. (book.IsShared(p) || !SharedNotes.Has(_settings) ? Array.Empty<PageCardAction>() : [MoveToSharedButton(MovePersonAction + p.Name, "la scheda")])],
                 };
             }).ToList();
         if (filter.Length == 0)
@@ -158,11 +168,13 @@ public partial class ProjectWindow
         }
 
         return new PageContent(
-            note is null ? "Nel vault non c'è ancora la nota «Persone»: la crea la prima «Nuova persona»."
-                : $"{people.Count} persone del progetto · click su una persona per modificarla · chiedi al Buddy «con chi parlo di …?»",
+            !book.Exists ? "Nel vault non c'è ancora la nota «Persone»: la crea la prima «Nuova persona»."
+                : $"{people.Count} persone{(book.SharedFile is null ? " del progetto" : people.Any(book.IsShared) ? $" (di cui {people.Count(book.IsShared)} comuni)" : "")} · click su una persona per modificarla · chiedi al Buddy «con chi parlo di …?»",
             null, cards,
             [
-                new PageButton("＋ Nuova persona", "person:new", "Una scheda in Persone.md: nome, soprannome, compito, descrizione e note"),
+                new PageButton("＋ Nuova persona", "person:new", book.ProjectFile is null && book.SharedFile is not null
+                    ? "Una scheda in Persone.md delle note comuni: nome, soprannome, compito, descrizione e note"
+                    : "Una scheda in Persone.md: nome, soprannome, compito, descrizione e note"),
                 new PageButton("🗣 Prepara conversazione…", "person:prepare",
                     "Come impostare una conversazione con una persona e la bozza del primo messaggio (anche /prepara in chat)"),
                 new PageButton("🔗 Unisci persone…", "person:merge", "Due schede della stessa persona (nome, utente GitHub, soprannome): una diventa alias dell'altra"),
@@ -229,7 +241,7 @@ public partial class ProjectWindow
             return;
         }
 
-        var path = NoteTitled(People.Note) is { } note ? FullPath(note.RelativePath) : FullPath(People.Note + ".md");
+        var path = LoadPeople().NewPersonFile;
         if (await WriteAsync(() => People.Add(path, People.Format(person))))
         {
             AfterEdit();
@@ -266,7 +278,7 @@ public partial class ProjectWindow
             return;
         }
 
-        var path = NoteTitled(People.Note) is { } note ? FullPath(note.RelativePath) : FullPath(People.Note + ".md");
+        var path = LoadPeople().NewPersonFile;
         if (await WriteAsync(() => People.Add(path, People.Format(person))))
         {
             AfterEdit();
@@ -279,13 +291,14 @@ public partial class ProjectWindow
     /// </summary>
     internal async Task EditPersonAsync(string? name = null)
     {
-        if (NoteTitled(People.Note) is not { } note)
+        var book = LoadPeople();
+        if (!book.Exists)
         {
             await Settings.Dialogs.ShowMessageAsync(this, "Aggiungi prima qualcuno con «＋ Nuova persona».");
             return;
         }
 
-        var people = People.Parse(note.Content);
+        var people = book.All;
         var filter = Filter.Text?.Trim() ?? "";
         var shown = people.Where(p => filter.Length == 0 || p.Raw.Contains(filter, StringComparison.CurrentCultureIgnoreCase)).ToList();
         name ??= shown.Count == 1 ? shown[0].Name
@@ -307,7 +320,7 @@ public partial class ProjectWindow
             return;
         }
 
-        if (await WriteAsync(() => People.Update(FullPath(note.RelativePath), person.Id.Length > 0 ? person.Id : person.Name, edited, expected: person.Raw)))
+        if (await WriteAsync(() => People.Update(book.FileOf(person), person.Id.Length > 0 ? person.Id : person.Name, edited, expected: person.Raw)))
         {
             if (filter.Equals(person.Name, StringComparison.CurrentCultureIgnoreCase) && edited.Name.Trim() != person.Name)
             {
@@ -326,7 +339,8 @@ public partial class ProjectWindow
     /// <summary>"🏷 Alias…": more names the person goes by, added to their nicknames (so they are recognised and not added again).</summary>
     private async Task AddPersonAliasesAsync(string name)
     {
-        if (NoteTitled(People.Note) is not { } note || People.Find(People.Parse(note.Content), name) is not { } person)
+        var book = LoadPeople();
+        if (book.Find(name) is not { } person)
         {
             return;
         }
@@ -339,7 +353,7 @@ public partial class ProjectWindow
             return;
         }
 
-        if (await WriteAsync(() => People.AddAliases(FullPath(note.RelativePath), person.Name, aliases)))
+        if (await WriteAsync(() => People.AddAliases(book.FileOf(person), person.Name, aliases)))
         {
             AfterEdit();
         }
@@ -351,13 +365,14 @@ public partial class ProjectWindow
     /// </summary>
     private async Task MergePeopleAsync(string? keep = null)
     {
-        if (NoteTitled(People.Note) is not { } note)
+        var book = LoadPeople();
+        if (!book.Exists)
         {
             await Settings.Dialogs.ShowMessageAsync(this, "Aggiungi prima qualcuno con «＋ Nuova persona».");
             return;
         }
 
-        var people = People.Parse(note.Content);
+        var people = book.All;
         if (people.Count < 2)
         {
             await Settings.Dialogs.ShowMessageAsync(this, "Servono almeno due persone per unirle.");
@@ -388,6 +403,14 @@ public partial class ProjectWindow
             return;
         }
 
+        if (book.FileOf(kept) != book.FileOf(duplicate))
+        {
+            await Settings.Dialogs.ShowMessageAsync(this,
+                $"«{kept.Name}» e «{duplicate.Name}» sono in due note diverse (una nel progetto, una nelle note comuni): "
+                + "sposta a mano la scheda in una delle due, poi uniscile da qui.");
+            return;
+        }
+
         if (!await Settings.Dialogs.ConfirmAsync(this,
                 $"Unisco «{duplicate.Display}» in «{kept.Display}»?\n\n«{duplicate.Name}» diventa un alias di {kept.Name}; descrizione, note e come comunicare si sommano "
                 + $"e la scheda di {duplicate.Name} viene tolta dalla nota Persone.", "Unisci"))
@@ -395,7 +418,7 @@ public partial class ProjectWindow
             return;
         }
 
-        if (await WriteAsync(() => People.Merge(FullPath(note.RelativePath), kept.Id.Length > 0 ? kept.Id : kept.Name,
+        if (await WriteAsync(() => People.Merge(book.FileOf(kept), kept.Id.Length > 0 ? kept.Id : kept.Name,
                 duplicate.Id.Length > 0 ? duplicate.Id : duplicate.Name, kept.Raw, duplicate.Raw)))
         {
             AfterEdit();
@@ -405,7 +428,7 @@ public partial class ProjectWindow
     /// <summary>"🗣 Prepara conversazione…": who and about what, then /prepara in the chat (Claude answers there).</summary>
     private async Task PrepareConversationAsync()
     {
-        var people = NoteTitled(People.Note) is { } note ? People.Parse(note.Content) : [];
+        var people = LoadPeople().All;
         var filter = Filter.Text?.Trim() ?? "";
         var shown = people.Where(p => filter.Length > 0 && p.Raw.Contains(filter, StringComparison.CurrentCultureIgnoreCase)).ToList();
         var text = await Settings.Dialogs.AskAsync(this, "Prepara una conversazione",
@@ -420,13 +443,14 @@ public partial class ProjectWindow
 
     private async Task MarkContactedAsync()
     {
-        if (NoteTitled(People.Note) is not { } note)
+        var book = LoadPeople();
+        if (!book.Exists)
         {
             await Settings.Dialogs.ShowMessageAsync(this, "Aggiungi prima qualcuno con «＋ Nuova persona».");
             return;
         }
 
-        var people = People.Parse(note.Content);
+        var people = book.All;
         var name = await Settings.Dialogs.AskAsync(this, "Ho sentito…",
             "Chi hai sentito oggi? (nome o soprannome)\nPersone: " + string.Join(", ", people.Select(p => p.Nicknames.Count > 0 ? p.Nicknames[0] : p.Name)) + ".");
         if (string.IsNullOrWhiteSpace(name))
@@ -435,7 +459,7 @@ public partial class ProjectWindow
         }
 
         Person? marked = null;
-        if (await WriteAsync(() => marked = People.MarkContacted(FullPath(note.RelativePath), name, DateOnly.FromDateTime(DateTime.Today))))
+        if (await WriteAsync(() => marked = book.FileOf(name) is { } file ? People.MarkContacted(file, name, DateOnly.FromDateTime(DateTime.Today)) : null))
         {
             if (marked is null)
             {

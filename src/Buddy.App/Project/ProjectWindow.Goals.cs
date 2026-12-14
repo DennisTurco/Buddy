@@ -14,7 +14,13 @@ public partial class ProjectWindow
     private IReadOnlyList<string> GoalNames() =>
         _board is null ? []
             : Goals.Group(_board, NoteTitled(Goals.Note) is { } note ? Goals.Parse(note.Content) : [])
-                .Select(p => p.Goal.Name).Where(n => n != Goals.NoGoal).ToList();
+                .Select(p => p.Goal.Name).Where(n => n != Goals.NoGoal)
+                .Concat(CompanyGoals.Read(_settings).Select(g => g.Name)) // the company's too: a task can serve one of them
+                .Distinct(StringComparer.CurrentCultureIgnoreCase).ToList();
+
+    /// <summary>The name the active project's tasks show under a company goal.</summary>
+    private string ActiveProjectName =>
+        string.IsNullOrWhiteSpace(_settings.ActivePreset) ? Path.GetFileName(_settings.ProjectPath.TrimEnd('/', '\\')) : _settings.ActivePreset;
 
     private PageContent GoalsPage(string filter)
     {
@@ -24,18 +30,23 @@ public partial class ProjectWindow
         }
 
         var note = NoteTitled(Goals.Note);
-        var progress = Goals.Group(_board, note is null ? [] : Goals.Parse(note.Content));
-        var shown = progress.Where(p => filter.Length == 0
-                                        || p.Goal.Name.Contains(filter, StringComparison.CurrentCultureIgnoreCase)
-                                        || p.Open.Concat(p.Done).Any(i => i.Item.Matches(filter))).ToList();
-        var cards = shown.Select(p => GoalCard(p, note)).ToList();
+        // The company's goals first (the shared notes), with the tasks of all its projects that serve them.
+        var company = CompanyGoals.Load(_settings, _board, ActiveProjectName);
+        bool OfCompany(GoalProgress p) => company.Any(c => string.Equals(c.Goal.Name.Trim(), p.Goal.Name.Trim(), StringComparison.CurrentCultureIgnoreCase));
+        var progress = Goals.Group(_board, note is null ? [] : Goals.Parse(note.Content)).Where(p => !OfCompany(p)).ToList();
+        bool Shown(GoalProgress p) => filter.Length == 0
+                                      || p.Goal.Name.Contains(filter, StringComparison.CurrentCultureIgnoreCase)
+                                      || p.Open.Concat(p.Done).Any(i => i.Item.Matches(filter));
+        var cards = company.Where(Shown).Select(p => GoalCard(p, null, ofCompany: true))
+            .Concat(progress.Where(Shown).Select(p => GoalCard(p, note))).ToList();
 
         var goals = progress.Count(p => p.Goal.Name != Goals.NoGoal);
         var loose = progress.FirstOrDefault(p => p.Goal.Name == Goals.NoGoal)?.Open.Count ?? 0;
+        var companyLine = company.Count == 0 ? "" : $"{company.Count} dell'azienda · ";
         return new PageContent(
-            goals == 0
+            goals == 0 && company.Count == 0
                 ? "Il lavoro visto per obiettivo: scrivi gli obiettivi del progetto e collega i task con [obiettivo:: Nome]"
-                : $"{goals} {(goals == 1 ? "obiettivo" : "obiettivi")}"
+                : companyLine + $"{goals} {(goals == 1 ? "obiettivo" : "obiettivi")} del progetto"
                   + (loose > 0 ? $" · {loose} task aperti senza obiettivo" : " · ogni task aperto serve un obiettivo"),
             null, cards,
             [
@@ -46,15 +57,41 @@ public partial class ProjectWindow
                 : "Nessun obiettivo ancora. Aggiungine uno con «＋ Nuovo obiettivo», poi nei task scrivi [obiettivo:: Nome] (o sceglilo in ✏ Modifica).");
     }
 
-    private PageCard GoalCard(GoalProgress p, VaultNote? note)
+    private PageCard GoalCard(GoalProgress p, VaultNote? note, bool ofCompany = false)
     {
         var loose = p.Goal.Name == Goals.NoGoal;
         var chips = new List<Chip>();
+        if (ofCompany)
+        {
+            chips.Add(new Chip(SharedNotes.Label, ChipKind.Plain));
+            if (p.Goal.Who.Length > 0)
+            {
+                chips.Add(new Chip(p.Goal.Who, ChipKind.Plain));
+            }
+        }
+
         if (!loose)
         {
             chips.Add(p.Percent is { } percent
                 ? new Chip($"{p.Done.Count}/{p.Done.Count + p.Open.Count} chiusi · {percent}%", percent >= 70 ? ChipKind.Good : ChipKind.Plain)
                 : new Chip("nessun task", ChipKind.Warm));
+        }
+
+        if (!loose && GoalDeadlines.Label(p, DateOnly.FromDateTime(DateTime.Today)) is { } when)
+        {
+            chips.Add(new Chip(when, GoalDeadlines.Pace(p, DateOnly.FromDateTime(DateTime.Today)) switch
+            {
+                GoalPace.Late => ChipKind.Hot,
+                GoalPace.AtRisk => ChipKind.Warm,
+                GoalPace.Reached => ChipKind.Good,
+                _ => ChipKind.Plain,
+            }));
+        }
+
+        if (ofCompany && p.Percent is { } now
+            && GoalHistory.Label(GoalHistory.Trend(CompanyGoals.CompanyKey(_settings), p.Goal.Name, DateOnly.FromDateTime(DateTime.Today)), now) is { } trend)
+        {
+            chips.Add(new Chip(trend, trend.StartsWith("fermo", StringComparison.Ordinal) ? ChipKind.Warm : ChipKind.Plain));
         }
 
         if (p.InProgress.Count() is > 0 and var running)
@@ -78,6 +115,11 @@ public partial class ProjectWindow
             body.Append('_').Append(p.Goal.Description).Append("_\n\n");
         }
 
+        if (p.Goal.Milestones.Length > 0)
+        {
+            body.Append("**Traguardi:** ").Append(p.Goal.Milestones).Append("\n\n");
+        }
+
         // The steps nearest to done first: what to review, what runs, what waits, what is to do.
         foreach (var item in p.Open.OrderBy(i => Array.IndexOf(["controllare", "corso", "attesa", "todo"], i.Column.Key)).Take(8))
         {
@@ -88,6 +130,10 @@ public partial class ProjectWindow
             }
 
             body.Append(PlainTitle(item.Item.Title, 110)).Append(" · *").Append(item.Column.Title.ToLowerInvariant()).Append('*');
+            if (ofCompany && item.Project is { } project)
+            {
+                body.Append(" · ").Append(project); // which of the company's projects
+            }
             if (item.Column.Key == "attesa" && item.Item.Field("fino", "motivo") is { } why)
             {
                 body.Append(" — ").Append(why);
@@ -104,25 +150,37 @@ public partial class ProjectWindow
         {
             body.Append(p.Done.Count > 0
                 ? "Niente di aperto: è raggiunto, o manca il prossimo passo?"
-                : "Nessun task ancora: qual è il primo passo concreto?");
+                : ofCompany
+                    ? $"Nessun task ancora, in nessun progetto dell'azienda: collegane uno con [obiettivo:: {p.Goal.Name}]."
+                    : "Nessun task ancora: qual è il primo passo concreto?");
         }
 
         return new PageCard(loose ? Goals.NoGoal : p.Goal.Name, loose ? p.Goal.Description : null, chips,
             NoteLinks.ToMarkdown(body.ToString().TrimEnd()), loose ? null : note?.RelativePath,
             loose ? "#A29DB8" : p.Percent >= 70 ? "#5FBF77" : p.Waiting.Any() ? "#FF8A65" : "#F2B544")
         {
-            Actions = loose ? [] : [new PageCardAction("🧭 Prossimo passo", "Chiedi a Claude cosa farebbe avanzare questo obiettivo", NextStepRequest(p))],
+            Actions = loose ? [] : [new PageCardAction("🧭 Prossimo passo", "Chiedi a Claude cosa farebbe avanzare questo obiettivo", NextStepRequest(p, ofCompany))],
         };
     }
 
     /// <summary>What Claude is asked for a goal: where it stands, and the most useful next step (proposed, not written).</summary>
-    private static string NextStepRequest(GoalProgress p)
+    private static string NextStepRequest(GoalProgress p, bool ofCompany = false)
     {
-        static string Line(GoalItem i) => $"- [{i.Column.Title}] {(i.Item.Id is { } id ? id + " " : "")}{i.Item.Title}";
-        var text = new StringBuilder($"/c Obiettivo del progetto: «{p.Goal.Name}»");
+        static string Line(GoalItem i) => $"- [{i.Column.Title}{(i.Project is { } project ? " · " + project : "")}] {(i.Item.Id is { } id ? id + " " : "")}{i.Item.Title}";
+        var text = new StringBuilder($"/c Obiettivo {(ofCompany ? "dell'azienda (note comuni, vale per tutti i suoi progetti)" : "del progetto")}: «{p.Goal.Name}»");
         if (p.Goal.Description.Length > 0)
         {
             text.Append($" ({p.Goal.Description})");
+        }
+
+        if (p.Goal.Who.Length > 0)
+        {
+            text.Append($". Lo segue: {p.Goal.Who}");
+        }
+
+        if (p.Goal.Milestones.Length > 0)
+        {
+            text.Append($". Traguardi: {p.Goal.Milestones}");
         }
 
         text.Append(".\nChiusi: ").Append(p.Done.Count).Append('\n');

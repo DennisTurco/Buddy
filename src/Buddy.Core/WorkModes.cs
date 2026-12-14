@@ -15,7 +15,7 @@ public static class WorkModes
     /// <summary>The project window's pages of the strategy (your own pages are always shown).</summary>
     public static readonly IReadOnlySet<string> StrategyPages = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "overview", "goals", "notes", "graph", "decisions", "glossary", "people", "commitments", "registry", "calls", "episodes",
+        "overview", "company", "goals", "notes", "graph", "decisions", "glossary", "people", "commitments", "registry", "calls", "episodes",
         "week", "profile", "features",
     };
 

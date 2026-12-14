@@ -314,7 +314,7 @@ public partial class ProjectWindow
             return;
         }
 
-        var people = NoteTitled(People.Note) is { } note ? People.Parse(note.Content) : [];
+        var people = LoadPeople().All;
         var known = people.Count == 0
             ? "Nella pagina Persone non c'è ancora nessuno: scrivi comunque il nome."
             : "Persone: " + string.Join(", ", people.Select(p => p.Nicknames.Count > 0 ? p.Nicknames[0] : p.Name)) + ".";
@@ -332,9 +332,12 @@ public partial class ProjectWindow
             // Someone new: their card in Persone, to fill in later (a click on them in the Persone page).
             if (answer.Trim().Length > 0)
             {
-                var peoplePath = NoteTitled(People.Note) is { } peopleNote ? FullPath(peopleNote.RelativePath) : FullPath(People.Note + ".md");
+                var book = LoadPeople();
                 var source = card.Item.Id is { } id ? $"dal task {id}" : $"dalla voce «{card.Item.Title}»";
-                await WriteAsync(() => People.EnsureExists(peoplePath, answer, source, DateOnly.FromDateTime(DateTime.Today)));
+                if (book.Find(answer) is null) // known in the project's note or in the shared one: nothing to add
+                {
+                    await WriteAsync(() => People.EnsureExists(book.NewPersonFile, answer, source, DateOnly.FromDateTime(DateTime.Today)));
+                }
             }
 
             AfterEdit();

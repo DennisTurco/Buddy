@@ -148,7 +148,9 @@ public sealed class ClaudeSession : IAsyncDisposable
         yield return "--permission-prompt-tool";
         yield return "stdio";
 
-        foreach (var dir in claude.AdditionalDirectories.Append(_settings.ProjectPath).Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase))
+        // The shared notes too (the company's Persone, Glossario, Decisioni): Claude reads them like the vault.
+        foreach (var dir in claude.AdditionalDirectories.Append(_settings.ProjectPath).Append(_settings.SharedNotesPath)
+                     .Where(d => !string.IsNullOrWhiteSpace(d) && Directory.Exists(d)).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             yield return "--add-dir";
             yield return dir;

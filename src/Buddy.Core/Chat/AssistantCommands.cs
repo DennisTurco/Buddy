@@ -155,7 +155,7 @@ public sealed partial class AssistantCommands(VaultIndex vault, GitRepo repo, IO
     }
 
     /// <summary>What the project remembers from past conversations, for Claude's system prompt; null when nothing.</summary>
-    public string? ProjectMemory() => vault.IsAvailable ? Memory.Digest(vault.Notes) : null;
+    public string? ProjectMemory() => vault.IsAvailable ? Memory.Digest(vault.Notes, sharedFolder: Settings.SharedNotesPath, projectPath: Settings.ProjectPath) : null;
 
     /// <summary>The open appunti of To-do Appunti (title and nested lines), at most <paramref name="max"/>.</summary>
     public IReadOnlyList<string> OpenAppunti(int max = 20)
@@ -205,14 +205,13 @@ public sealed partial class AssistantCommands(VaultIndex vault, GitRepo repo, IO
     /// </summary>
     public string MarkContacted(string name, DateOnly today)
     {
-        var note = vault.Notes.Where(n => n.Title.Equals(People.Note, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(n => n.RelativePath.Length).FirstOrDefault();
-        if (note is null)
+        var book = PeopleBook.Load(vault, Settings);
+        if (!book.Exists)
         {
             return "Nel vault non c'è ancora la nota «Persone»: aggiungi le persone dalla pagina 👥 Persone della bacheca.";
         }
 
-        var people = People.Parse(note.Content);
+        var people = book.All;
         if (name.Trim().Length == 0)
         {
             var oldest = people.OrderBy(p => p.LastContact ?? DateOnly.MinValue).Take(5)
@@ -222,7 +221,7 @@ public sealed partial class AssistantCommands(VaultIndex vault, GitRepo repo, IO
 
         try
         {
-            if (People.MarkContacted(Path.Combine(Settings.ProjectPath, note.RelativePath), name, today) is not { } person)
+            if (book.FileOf(name) is not { } path || People.MarkContacted(path, name, today) is not { } person)
             {
                 return $"Nelle Persone non trovo «{name.Trim()}». Ci sono: {string.Join(", ", people.Select(p => p.Display))}.";
             }

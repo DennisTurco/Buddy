@@ -750,6 +750,72 @@ public class PagesAndPaletteTests
     }
 
     [AvaloniaTest]
+    public async Task The_company_people_in_the_shared_notes_show_and_are_edited_there()
+    {
+        var root = Directory.CreateTempSubdirectory("buddy-shared-people-").FullName;
+        try
+        {
+            var project = Path.Combine(root, "Shard", "GestioPro");
+            Buddy.Core.Vault.FlowTemplate.CreateProject(project, "GestioPro");
+            File.Delete(Path.Combine(project, "Persone.md")); // the people are the company's, not the project's
+            var shared = Directory.CreateDirectory(Path.Combine(root, "Shard", "Comune")).FullName;
+            var sharedPeople = Path.Combine(shared, "Persone.md");
+            File.WriteAllText(sharedPeople, "# Persone\n\n## Simone Bianchi\n\n- **Id:** simone-bianchi\n- **Compito:** CEO\n");
+            var settings = new BuddySettings { ProjectPath = project, SharedNotesPath = shared };
+            using var vault = new VaultIndex(Options.Create(settings));
+            var window = new ProjectWindow(vault, Options.Create(settings)) { Width = 1200, Height = 700 };
+            window.Show();
+            window.ShowView("people");
+            await Settle();
+
+            var card = ((IEnumerable<PageCard>)window.PageCards.ItemsSource!).Single(c => c.Title.StartsWith("Simone", StringComparison.Ordinal));
+            Assert.That(card.Chips.Select(c => c.Text), Does.Contain("comune"));
+
+            window.ShowPersonForm = person => Task.FromResult<Buddy.Core.Vault.PersonFields?>(person! with { Role = "CEO e commerciale" });
+            await window.EditPersonAsync("Simone Bianchi");
+
+            Assert.That(File.ReadAllText(sharedPeople), Does.Contain("- **Compito:** CEO e commerciale"));
+            Assert.That(File.Exists(Path.Combine(project, "Persone.md")), Is.False, "no copy made in the project");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task The_company_decisions_and_terms_show_with_the_project_ones()
+    {
+        var root = Directory.CreateTempSubdirectory("buddy-shared-notes-ui-").FullName;
+        try
+        {
+            var project = Path.Combine(root, "Shard", "GestioPro");
+            Buddy.Core.Vault.FlowTemplate.CreateProject(project, "GestioPro");
+            var shared = Directory.CreateDirectory(Path.Combine(root, "Shard", "Comune")).FullName;
+            File.WriteAllText(Path.Combine(shared, "Glossario.md"), Buddy.Core.Vault.Glossary.Template + "- **Shard** — l'azienda\n");
+            File.WriteAllText(Path.Combine(shared, "Decisioni.md"),
+                $"# Decisioni\n\n## {Buddy.Core.Vault.Decisions.Section}\n\n- 2026-12-01 · Niente registrazione pubblica dei clienti\n");
+            var settings = new BuddySettings { ProjectPath = project, SharedNotesPath = shared };
+            using var vault = new VaultIndex(Options.Create(settings));
+            var window = new ProjectWindow(vault, Options.Create(settings)) { Width = 1200, Height = 700 };
+            window.Show();
+            IEnumerable<PageCard> Cards() => (IEnumerable<PageCard>)window.PageCards.ItemsSource!;
+
+            window.ShowView("glossary");
+            await Settle();
+            Assert.That(Cards().Single(c => c.Title == "Shard").Chips.Select(c => c.Text), Does.Contain("comune"));
+
+            window.ShowView("decisions");
+            await Settle();
+            Assert.That(Cards().Single(c => c.Title.StartsWith("Niente registrazione", StringComparison.Ordinal)).Chips.Select(c => c.Text), Does.Contain("comune"));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [AvaloniaTest]
     public async Task Someone_the_notes_name_without_a_card_is_proposed_and_added_with_a_click()
     {
         var root = Directory.CreateTempSubdirectory("buddy-candidate-").FullName;
@@ -874,6 +940,115 @@ public class PagesAndPaletteTests
             var button = window.GetVisualDescendants().OfType<Button>().First(b => b.DataContext is PageCardAction);
             button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Assert.That(toClaude, Does.Contain("un'azione da fare: «Marco: changelog»").And.Contain("2026-11-24 Rilascio 3.2.md"));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task The_company_page_shows_its_projects_goals_and_commitments()
+    {
+        var root = Directory.CreateTempSubdirectory("buddy-company-page-").FullName;
+        try
+        {
+            var project = Path.Combine(root, "Shard", "GestioPro");
+            Buddy.Core.Vault.FlowTemplate.CreateProject(project, "GestioPro");
+            var site = Path.Combine(root, "Shard", "shard.it");
+            Buddy.Core.Vault.FlowTemplate.CreateProject(site, "shard.it");
+            var shared = Directory.CreateDirectory(Path.Combine(root, "Shard", "Comune")).FullName;
+            File.WriteAllText(Path.Combine(shared, "Obiettivi 2027.md"), "# Obiettivi\n\n- **Sito di Shard online**\n");
+            File.AppendAllText(Path.Combine(site, "To-Do.md"), "\n- [ ] SITO-12 · 2026-12-14 · Pagina contatti [obiettivo:: Sito di Shard online]\n");
+            File.WriteAllText(Path.Combine(shared, "Registro.md"), Buddy.Core.Vault.Said.Header + "- [ ] 2026-12-01 · Pit · impegno · sito online [entro:: 2026-12-10]\n");
+            File.WriteAllText(Path.Combine(project, "Decisioni.md"), $"# Decisioni\n\n## {Buddy.Core.Vault.Decisions.Section}\n\n- 2026-12-10 · Prezzi uguali — Perché: semplice\n");
+            var settings = new BuddySettings
+            {
+                ProjectPath = project, SharedNotesPath = shared, ActivePreset = "GestioPro",
+                Presets = [new ProjectPreset { Name = "GestioPro", ProjectPath = project, SharedNotesPath = shared }, new ProjectPreset { Name = "shard.it", ProjectPath = site, SharedNotesPath = shared }],
+            };
+            using var vault = new VaultIndex(Options.Create(settings));
+            var window = new ProjectWindow(vault, Options.Create(settings)) { Width = 1200, Height = 700 };
+            window.Show();
+            await Settle();
+
+            window.ShowView("company");
+            await Settle();
+            var cards = (window.PageCards.ItemsSource as IEnumerable<PageCard>)!.ToList();
+            Assert.That(cards.Select(c => c.Title), Is.SupersetOf(new[] { "GestioPro", "shard.it", "Obiettivi (1)", "Impegni aperti (1)" }));
+            Assert.That(cards.Single(c => c.Title == "Impegni aperti (1)").Markdown, Does.Contain("scaduto").And.Contain("Pit: sito online"));
+
+            Assert.That(cards.Single(c => c.Title == "shard.it").Target, Is.EqualTo("project:shard.it"), "a click opens the other project");
+            Assert.That(cards.Single(c => c.Title == "GestioPro").Target, Is.Null);
+
+            string? toClaude = null;
+            window.ClaudeRequested += request => toClaude = request;
+            var meeting = window.GetVisualDescendants().OfType<Button>().First(b => b.Tag as string == "company:meeting");
+            meeting.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Settle();
+            Assert.That(toClaude, Does.Contain("riunione di Shard").And.Contain("Sito di Shard online").And.Contain("Pit: sito online"));
+
+            // Ctrl+K finds a task of another project of the company: opening it switches project.
+            string? switchedTo = null;
+            window.PresetRequested += name => switchedTo = name;
+            window.KeyPress(Key.K, RawInputModifiers.Control, PhysicalKey.None, null);
+            Dispatcher.UIThread.RunJobs();
+            window.KeyTextInput("pagina contatti");
+            Dispatcher.UIThread.RunJobs();
+            Assert.That((window.PaletteList.SelectedItem as PaletteItem)?.Subtitle, Does.StartWith("shard.it"));
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.None, null);
+            await Settle();
+            Assert.That(switchedTo, Is.EqualTo("shard.it"));
+
+            window.ShowView("decisions");
+            await Settle();
+            var decision = (window.PageCards.ItemsSource as IEnumerable<PageCard>)!.Single();
+            Assert.That(decision.Actions.Select(a => a.Label), Is.EqualTo(new[] { "↗ Sposta in comune" }));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task A_company_call_is_kept_in_the_shared_notes_and_its_actions_are_the_company_commitments()
+    {
+        var root = Directory.CreateTempSubdirectory("buddy-company-call-").FullName;
+        try
+        {
+            var project = Path.Combine(root, "Shard", "GestioPro");
+            Buddy.Core.Vault.FlowTemplate.CreateProject(project, "GestioPro");
+            var shared = Directory.CreateDirectory(Path.Combine(root, "Shard", "Comune")).FullName;
+            var settings = new BuddySettings { ProjectPath = project, SharedNotesPath = shared };
+            using var vault = new VaultIndex(Options.Create(settings));
+            var window = new ProjectWindow(vault, Options.Create(settings)) { Width = 1200, Height = 700 };
+            window.Show();
+            await Settle();
+
+            window.TranscriptSource = (_, _) => Task.FromResult((true, "TITOLO: Obiettivi 2027\nPARTECIPANTI: Fra, Pit\nTASK: -\n## Riassunto\nSei siti nel 2027.\n"
+                                                                   + "## Azioni\n- [ ] **Pit:** sito online (entro 2027-01-15)\n## Glossario\n- **Pacchetto assistenza** — canone mensile\n"
+                                                                   + "## Trascrizione sistemata\n**Fra:** Sei siti."));
+            window.ShowCallForm = () => Task.FromResult<string[]?>(["", "2026-12-14", "Fra, Pit", "", "", "fra: sei siti", "Tutta l'azienda (registro comune)"]);
+            window.ShowView("calls");
+            await window.NewCallAsync();
+            var note = Path.Combine(shared, "Trascrizioni", "2026-12-14 Obiettivi 2027.md");
+            for (var i = 0; i < 40 && !File.Exists(note); i++)
+            {
+                await Settle();
+            }
+
+            Assert.That(File.Exists(note), Is.True, "in the shared notes, renamed after Claude's title");
+            Assert.That(Directory.Exists(Path.Combine(project, "Trascrizioni")) && Directory.EnumerateFiles(Path.Combine(project, "Trascrizioni")).Any(), Is.False);
+            await Settle();
+            var card = (window.PageCards.ItemsSource as IEnumerable<PageCard>)!.Single();
+            Assert.That(card.Chips.Select(c => c.Text), Does.Contain("comune"));
+            Assert.That(card.Target, Is.EqualTo(Path.GetFullPath(note)), "opened outside the vault");
+
+            var action = Buddy.Core.Vault.Said.Company(vault, settings).Single(e => e.Kind == Buddy.Core.Vault.SaidKind.Impegno);
+            Assert.That((action.Who, action.Project), Is.EqualTo(("Pit", "comune")));
+            Buddy.Core.Vault.Said.SetDone(settings.ProjectPath, action, true, new DateOnly(2026, 12, 15));
+            Assert.That(File.ReadAllText(note), Does.Contain("- [x] **Pit:** sito online"));
         }
         finally
         {

@@ -80,7 +80,7 @@ public sealed partial class MentorService
     {
         var today = DateOnly.FromDateTime(Now);
         if (People.PrivatePath is null || _state.PrivatePeopleOfferedOn is { } last && today.DayNumber - last.DayNumber < 7
-            || PeopleNote() is not { } note || !People.HasSharedPrivateFields(note.Content))
+            || !PeopleFilesWithPrivateFields().Any())
         {
             return;
         }
@@ -91,6 +91,14 @@ public sealed partial class MentorService
             $"🔒 Nella nota {People.Note} del progetto ci sono ancora **rapporto** e **come comunicare** di alcune persone. "
             + $"Se il vault è condiviso li leggono anche loro: li sposto in «{People.PrivateNote}» nel tuo diario? Le schede restano uguali per te e per Claude.",
             [new ChatAction("🔒 Sposta nel diario", MovePrivatePeopleCommand, $"Copia i due campi in {People.PrivateNote} e li toglie da {People.Note} (annullabile)")]);
+    }
+
+    /// <summary>The Persone notes (the project's, the shared one) that still hold "Rapporto" or "Come comunicare" lines.</summary>
+    private IEnumerable<string> PeopleFilesWithPrivateFields()
+    {
+        var book = LoadPeople();
+        return new[] { book.ProjectFile, book.SharedFile }.OfType<string>()
+            .Where(f => File.Exists(f) && People.HasSharedPrivateFields(File.ReadAllText(f)));
     }
 
     /// <summary>
@@ -105,25 +113,38 @@ public sealed partial class MentorService
             return;
         }
 
-        if (PeopleNote() is not { } note)
+        var paths = PeopleFilesWithPrivateFields().ToList();
+        if (paths.Count == 0)
         {
-            _conversation.PostMentor($"Nel vault non c'è la nota «{People.Note}».");
+            _conversation.PostMentor(LoadPeople().Exists ? $"🔒 In {People.Note} non c'è più niente da spostare." : $"Nel vault non c'è la nota «{People.Note}».");
             return;
         }
 
-        var path = Path.Combine(_settings.ProjectPath, note.RelativePath);
         try
         {
+            // The project's note and the shared one (the company's): each one copied, then stripped.
             const string Source = "spostamento nel diario";
-            var (moved, copied) = AiChanges.Write(privatePath, Source, $"rapporto e come comunicare da {People.Note}", () => People.CopyToPrivate(path));
+            var moved = new List<string>();
+            var ids = new List<string>();
+            foreach (var path in paths)
+            {
+                var (names, copied) = AiChanges.Write(privatePath, Source, $"rapporto e come comunicare da {People.Note}", () => People.CopyToPrivate(path));
+                if (names.Count == 0)
+                {
+                    continue;
+                }
+
+                var (_, stripped) = AiChanges.Write(path, Source, "tolti rapporto e come comunicare (sono nel diario)", () => People.StripPrivateFields(path));
+                moved.AddRange(names);
+                ids.AddRange(new[] { copied?.Id, stripped?.Id }.OfType<string>());
+            }
+
             if (moved.Count == 0)
             {
                 _conversation.PostMentor($"🔒 In {People.Note} non c'è più niente da spostare.");
                 return;
             }
 
-            var (_, stripped) = AiChanges.Write(path, Source, "tolti rapporto e come comunicare (sono nel diario)", () => People.StripPrivateFields(path));
-            var ids = new[] { copied?.Id, stripped?.Id }.OfType<string>().ToList();
             _conversation.PostMentor(
                 $"🔒 Spostati rapporto e come comunicare di {string.Join(", ", moved)} in «{People.PrivateNote}» nel tuo diario: in {People.Note} non ci sono più.",
                 actions: ids.Count > 0 ? [new ChatAction("↶ Annulla", $"{UndoAiCommand} {string.Join(' ', ids)}", "Rimette i campi in Persone com'erano")] : null);
@@ -175,8 +196,8 @@ public sealed partial class MentorService
         }
 
         var notes = _vault.IsAvailable ? _vault.Notes : [];
-        var people = File.Exists(PeopleFile) ? People.Parse(File.ReadAllText(PeopleFile)) : [];
-        var known = Memory.Known(notes);
+        var people = LoadPeople().All;
+        var known = Memory.Known(notes.Concat(SharedNotes.Known(_settings))); // the company's decisions and terms are known too
         var today = DateOnly.FromDateTime(Now);
         if (manual)
         {
@@ -230,8 +251,16 @@ public sealed partial class MentorService
     {
         var pending = _pendingMemory[token];
         var open = Enumerable.Range(0, pending.Items.Count).Where(i => !pending.Saved.Contains(i)).ToList();
-        var actions = open.Select(i => new ChatAction($"✅ {pending.Items[i].Label}", $"/ricorda-salva {token} {i + 1}",
-            $"Salva: {pending.Items[i].Describe().Replace("**", "")}")).ToList();
+        var shared = SharedNotes.Has(_settings);
+        var actions = open.SelectMany(i => new[]
+            {
+                new ChatAction($"✅ {pending.Items[i].Label}", $"/ricorda-salva {token} {i + 1}", $"Salva nel progetto: {pending.Items[i].Describe().Replace("**", "")}"),
+                // A decision or a term may be the company's: then it goes in the shared notes, for its other projects too.
+                shared && pending.Items[i].Kind is "decisione" or "glossario"
+                    ? new ChatAction($"✅ {pending.Items[i].Label} · {SharedNotes.Label}", $"/ricorda-salva {token} {i + 1} {SharedNotes.Label}",
+                        $"Salva nelle note comuni (vale per tutti i progetti dell'azienda): {pending.Items[i].Describe().Replace("**", "")}")
+                    : null,
+            }.OfType<ChatAction>()).ToList();
         if (open.Count > 1)
         {
             actions.Add(new ChatAction("💾 Salva tutte", $"/ricorda-salva {token} tutte", "Le scrive tutte (Decisioni, Contesto, Appunti, Glossario, Appreso, Persone)"));
@@ -250,6 +279,13 @@ public sealed partial class MentorService
             return;
         }
 
+        // "2 comune": that item in the shared notes.
+        var toShared = parts[1].EndsWith(" " + SharedNotes.Label, StringComparison.OrdinalIgnoreCase);
+        if (toShared)
+        {
+            parts[1] = parts[1][..^(SharedNotes.Label.Length + 1)].Trim();
+        }
+
         var chosen = parts[1].Equals("tutte", StringComparison.OrdinalIgnoreCase)
             ? Enumerable.Range(0, pending.Items.Count).Where(i => !pending.Saved.Contains(i)).ToList()
             : int.TryParse(parts[1], out var n) && n >= 1 && n <= pending.Items.Count && !pending.Saved.Contains(n - 1) ? [n - 1] : [];
@@ -260,7 +296,7 @@ public sealed partial class MentorService
         {
             try
             {
-                var (line, change) = Memory.Save(pending.Items[i], _settings.ProjectPath, notes, DateOnly.FromDateTime(Now), pending.Source, pending.ConversationId);
+                var (line, change) = Memory.Save(pending.Items[i], _settings.ProjectPath, notes, DateOnly.FromDateTime(Now), pending.Source, pending.ConversationId, _settings.SharedNotesPath, toShared);
                 pending.Saved.Add(i);
                 lines.Add(line);
                 if (change is not null)

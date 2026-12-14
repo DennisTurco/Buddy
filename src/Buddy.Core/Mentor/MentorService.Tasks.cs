@@ -131,9 +131,7 @@ public sealed partial class MentorService
 
         _state.PeopleNudgedOn = today;
         SaveState();
-        var note = _vault.Notes.Where(n => n.Title.Equals(People.Note, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(n => n.RelativePath.Length).FirstOrDefault();
-        var cards = People.OnCards(ProjectBoard.Load(_vault, _settings.TaskIdPattern), note is null ? [] : People.Parse(note.Content));
+        var cards = People.OnCards(ProjectBoard.Load(_vault, _settings.TaskIdPattern), LoadPeople().All);
         if (cards.Count == 0)
         {
             return;

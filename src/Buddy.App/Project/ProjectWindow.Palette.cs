@@ -35,6 +35,29 @@ public partial class ProjectWindow
     {
         Palette.IsVisible = false;
         PaletteList.ItemsSource = null;
+        _paletteCompany = null;
+    }
+
+    /// <summary>The other company projects' boards, read once per opening of the palette (from disk: not on every key).</summary>
+    private IReadOnlyList<(string Project, ProjectBoard Board)>? _paletteCompany;
+
+    /// <summary>A task of another project chosen in Ctrl+K: (project, id), opened once that project is loaded.</summary>
+    private (string Project, string Id, int Tries)? _openAfterSwitch;
+
+    private IReadOnlyList<(string Project, ProjectBoard Board)> PaletteCompanyBoards() =>
+        _paletteCompany ??= SharedNotes.Has(_settings)
+            ? Said.CompanyProjects(_settings).Select(p => (p.Name, ProjectBoard.LoadFolder(p.ProjectPath, p.TaskIdPattern ?? _settings.TaskIdPattern))).ToList()
+            : [];
+
+    /// <summary>After a switch from Ctrl+K: the chosen task selected on the board (a few reloads are allowed while the vault is read).</summary>
+    private void OpenTaskAfterSwitch()
+    {
+        if (_openAfterSwitch is not { } pending || !string.Equals(_settings.ActivePreset, pending.Project, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _openAfterSwitch = OpenTask(pending.Id) || pending.Tries >= 3 ? null : pending with { Tries = pending.Tries + 1 };
     }
 
     private void SetUpPalette()
@@ -160,8 +183,35 @@ public partial class ProjectWindow
             }
         }
 
+        // The tasks of the company's other projects (by id or title): opening one switches to its project.
+        if (query.Length >= 2)
+        {
+            foreach (var (project, board) in PaletteCompanyBoards())
+            {
+                foreach (var column in board.Columns.Where(c => c.Key is not "rifiutati"))
+                {
+                    foreach (var item in column.Items)
+                    {
+                        var title = (item.Id is { } id ? $"{id} · {item.Title}" : item.Title).Replace("`", "");
+                        if (Score(query, title, item.Note) is var s and > 0)
+                        {
+                            yield return new PaletteItem(column.Icon, title, $"{project} · {column.Title} · apre il progetto", "task", () =>
+                            {
+                                if (item.Id is { } taskId)
+                                {
+                                    _openAfterSwitch = (project, taskId, 0);
+                                }
+
+                                PresetRequested?.Invoke(project);
+                            }, s - 1 + (item.Id?.Equals(query, StringComparison.OrdinalIgnoreCase) == true ? 50 : 0));
+                        }
+                    }
+                }
+            }
+        }
+
         // People (by name or nickname; role and description count less), then the cards that depend on them.
-        var people = NoteTitled(People.Note) is { } peopleNote ? People.Parse(peopleNote.Content) : [];
+        var people = LoadPeople().All;
         var onCards = people.Count > 0 && _board is not null ? People.OnCards(_board, people) : [];
         foreach (var person in people)
         {

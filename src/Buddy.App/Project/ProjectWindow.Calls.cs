@@ -13,7 +13,10 @@ public partial class ProjectWindow
     /// <summary>Runs Claude once on a prompt (set by the app); null when Claude is not available.</summary>
     public Func<string, CancellationToken, Task<(bool Ok, string Text)>>? TranscriptSource { get; set; }
 
-    /// <summary>The form of a new call (tests set it): title, date, people, task, notes for Claude, text; null when cancelled.</summary>
+    /// <summary>
+    /// The form of a new call (tests set it): title, date, people, task, notes for Claude, text and, with a shared notes
+    /// folder, "Vale per"; null when cancelled.
+    /// </summary>
     internal Func<Task<string[]?>>? ShowCallForm { get; set; }
 
     /// <summary>The calls Claude is working on now (relative paths), shown as ⏳ on their cards.</summary>
@@ -24,7 +27,8 @@ public partial class ProjectWindow
 
     private PageContent CallsPage(string filter)
     {
-        var calls = CallTranscripts.List(_vault);
+        // The project's calls and the company's (Comune/Trascrizioni, known by their full path).
+        var calls = CallTranscripts.WithShared(_vault, _settings);
         var shown = calls.Where(c => filter.Length == 0 || c.Content.Contains(filter, StringComparison.CurrentCultureIgnoreCase)).ToList();
         var cards = shown.Select(c =>
         {
@@ -40,6 +44,11 @@ public partial class ProjectWindow
             else if (c.Pending)
             {
                 chips.Add(new Chip("🧹 da sistemare", ChipKind.Warm));
+            }
+
+            if (CallTranscripts.IsShared(c.RelativePath))
+            {
+                chips.Add(new Chip(SharedNotes.Label, ChipKind.Plain));
             }
 
             if (c.Task is { } task)
@@ -75,7 +84,8 @@ public partial class ProjectWindow
 
         var pending = calls.Count(c => c.Pending && !_callsInProgress.Contains(c.RelativePath));
         var open = calls.Sum(c => c.OpenActions);
-        var subtitle = new StringBuilder($"{calls.Count} call in {CallTranscripts.Folder}/");
+        var sharedCount = calls.Count(c => CallTranscripts.IsShared(c.RelativePath));
+        var subtitle = new StringBuilder($"{calls.Count} call in {CallTranscripts.Folder}/" + (sharedCount > 0 ? $" (di cui {sharedCount} dell'azienda)" : ""));
         if (open > 0)
         {
             subtitle.Append($" · {open} azion{(open == 1 ? "e" : "i")} da fare");
@@ -134,15 +144,19 @@ public partial class ProjectWindow
             return await stub();
         }
 
-        var people = NoteTitled(People.Note) is { } note ? People.Parse(note.Content) : [];
+        var people = LoadPeople().All;
         var names = people.Count == 0 ? "" : " — " + string.Join(", ", people.Take(12).Select(p => p.Nicknames.Count > 0 ? p.Nicknames[0] : p.Name));
         return await Settings.Dialogs.FormAsync(this, "Nuova trascrizione",
-            new Settings.Dialogs.Field("Titolo (vuoto: lo propone Claude)"),
-            new Settings.Dialogs.Field("Quando (AAAA-MM-GG, «oggi», «ieri», «lunedì»…)", "oggi"),
-            new Settings.Dialogs.Field("Partecipanti (separati da virgola; vuoto: li ricava Claude)" + names),
-            new Settings.Dialogs.Field("Task collegato (ID, facoltativo)", _selected?.Item.Id ?? ""),
-            new Settings.Dialogs.Field("Note per Claude (facoltative: contesto, cosa cercare, come sistemarla)", Multiline: true, Height: 80),
-            new Settings.Dialogs.Field("Trascrizione (incolla il testo o l'export .vtt; Ctrl+Invio per salvare)", Multiline: true, Required: true, Height: 320));
+            new Settings.Dialogs.Field[]
+            {
+                new("Titolo (vuoto: lo propone Claude)"),
+                new("Quando (AAAA-MM-GG, «oggi», «ieri», «lunedì»…)", "oggi"),
+                new("Partecipanti (separati da virgola; vuoto: li ricava Claude)" + names),
+                new("Task collegato (ID, facoltativo)", _selected?.Item.Id ?? ""),
+                new("Note per Claude (facoltative: contesto, cosa cercare, come sistemarla)", Multiline: true, Height: 80),
+                new("Trascrizione (incolla il testo o l'export .vtt; Ctrl+Invio per salvare)", Multiline: true, Required: true, Height: 320),
+                ScopeField()!, // a company meeting goes in the shared notes
+            }.Where(f => f is not null).ToArray());
     }
 
     /// <summary>"＋ Nuova trascrizione": the form, the note saved as pasted, then Claude cleans and summarises it.</summary>
@@ -161,18 +175,26 @@ public partial class ProjectWindow
             var text => DateOnly.TryParseExact(text, "yyyy-MM-dd", out var exact) ? exact
                 : Reminders.ParseDay(text, today) is { } day ? (day > today ? day.AddDays(-7) : day) : today, // "lunedì": the last one
         };
-        var all = NoteTitled(People.Note) is { } note ? People.Parse(note.Content) : [];
+        var all = LoadPeople().All;
         var people = values[2].Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
             // "io" is the user: their name, so Claude's list of who spoke does not add them a second time.
             .Select(n => n.ToLowerInvariant() is "io" or "me" && _settings.Mentor.UserName is { Length: > 0 } me ? me : People.Find(all, n)?.Name ?? n)
             .Distinct().ToList();
         var task = values[3].Trim();
 
+        // "Tutta l'azienda": in the shared notes' Trascrizioni, known from then on by its full path.
+        var shared = values.Length > 6 && values[6] == SharedScope && SharedNotes.Has(_settings);
+        var folder = shared ? _settings.SharedNotesPath : _settings.ProjectPath;
         string? saved = null;
-        if (!await WriteAsync(() => saved = CallTranscripts.Create(_settings.ProjectPath, values[0], when, people, task.Length > 0 ? task : null, values[5], values[4]))
+        if (!await WriteAsync(() => saved = CallTranscripts.Create(folder, values[0], when, people, task.Length > 0 ? task : null, values[5], values[4]))
             || saved is null)
         {
             return;
+        }
+
+        if (shared)
+        {
+            saved = Path.GetFullPath(Path.Combine(folder, saved));
         }
 
         _vault.Refresh();
@@ -183,7 +205,7 @@ public partial class ProjectWindow
     /// <summary>"🧹 Sistema in sospeso": Claude again on every call not yet cleaned (one at a time).</summary>
     private async Task RetryPendingCallsAsync()
     {
-        foreach (var call in CallTranscripts.List(_vault).Where(c => c.Pending && !_callsInProgress.Contains(c.RelativePath)).ToList())
+        foreach (var call in CallTranscripts.WithShared(_vault, _settings).Where(c => c.Pending && !_callsInProgress.Contains(c.RelativePath)).ToList())
         {
             await SummarizeCallAsync(call.RelativePath);
         }
@@ -212,8 +234,8 @@ public partial class ProjectWindow
             var file = Path.Combine(_settings.ProjectPath, relativePath);
             var content = await File.ReadAllTextAsync(file);
             var call = CallTranscripts.Read(new VaultNote(relativePath, content));
-            var people = NoteTitled(People.Note) is { } peopleNote ? People.Parse(peopleNote.Content) : [];
-            var glossary = NoteTitled(Glossary.Note) is { } glossaryNote ? Glossary.Parse(glossaryNote.Content) : [];
+            var people = LoadPeople().All;
+            var glossary = AllTerms(); // the company's terms too: product and client names written right
             var (ok, text) = await source(CallTranscripts.Prompt(call, CallTranscripts.Original(content), people, glossary, _settings.Mentor.UserName), CancellationToken.None);
             if (!ok)
             {
@@ -252,6 +274,9 @@ public partial class ProjectWindow
     /// </summary>
     private void AddCallTerms(string relativePath, IReadOnlyList<GlossaryTerm> terms)
     {
+        // Not the ones the company's glossary already has.
+        var known = AllTerms();
+        terms = terms.Where(t => !known.Any(k => k.Term.Equals(t.Term, StringComparison.CurrentCultureIgnoreCase))).ToList();
         if (terms.Count == 0)
         {
             return;
@@ -259,7 +284,9 @@ public partial class ProjectWindow
 
         try
         {
-            var path = NoteTitled(Glossary.Note) is { } note ? FullPath(note.RelativePath) : FullPath(Glossary.Note + ".md");
+            // A company call's terms are the company's: the shared glossary.
+            var path = CallTranscripts.IsShared(relativePath) && SharedNotes.Has(_settings) ? SharedNotes.NewPath(_settings.SharedNotesPath, Glossary.Note)
+                : NoteTitled(Glossary.Note) is { } note ? FullPath(note.RelativePath) : FullPath(Glossary.Note + ".md");
             var call = Path.GetFileNameWithoutExtension(relativePath);
             var (added, _) = AiChanges.Write(path, $"call «{call}»", $"termini nel {Glossary.Note}: {string.Join(", ", terms.Select(t => t.Term))}",
                 () => Glossary.AddMissing(path, terms, call));

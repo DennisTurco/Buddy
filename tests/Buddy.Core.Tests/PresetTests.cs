@@ -101,3 +101,32 @@ public class ProjectSwitchingTests
         }
     }
 }
+
+public class ProjectGroupsTests
+{
+    [Test]
+    public void Projects_sharing_the_notes_are_one_company_named_after_their_folder()
+    {
+        var settings = new BuddySettings
+        {
+            ActivePreset = "GestioPro",
+            ProjectPath = "/v/Shard/GestioPro",
+            SharedNotesPath = "/v/Shard/Comune",
+            Presets =
+            [
+                new ProjectPreset { Name = "RemindMe", ProjectPath = "/v/Shard/RemindMe", SharedNotesPath = "/v/Shard/Comune" },
+                new ProjectPreset { Name = "GestioPro", ProjectPath = "/v/Shard/GestioPro", SharedNotesPath = "" }, // saved before: the live settings count
+                new ProjectPreset { Name = "DailyPill", ProjectPath = "/v/DailyPill", SharedNotesPath = "" },
+                new ProjectPreset { Name = "Acme App", ProjectPath = "/v/AcmeApp", SharedNotesPath = "/v/Note Acme" },
+                new ProjectPreset { Name = "BackupManager", ProjectPath = "/v/Shard/BackupManager", SharedNotesPath = "/v/Shard/Comune/" },
+                new ProjectPreset { Name = "Bruce", ProjectPath = "/v/Bruce" },
+            ],
+        };
+
+        var groups = ProjectGroups.Of(settings);
+
+        Assert.That(groups.Select(g => g.Company), Is.EqualTo(new[] { "Note Acme", "Shard", null }));
+        Assert.That(groups[1].Projects.Select(p => p.Name), Is.EqualTo(new[] { "BackupManager", "GestioPro", "RemindMe" }));
+        Assert.That(groups[2].Projects.Select(p => p.Name), Is.EqualTo(new[] { "Bruce", "DailyPill" }));
+    }
+}

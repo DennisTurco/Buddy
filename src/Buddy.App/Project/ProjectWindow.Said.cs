@@ -11,6 +11,11 @@ namespace Buddy.App.Project;
 public partial class ProjectWindow
 {
     private const string SaidDone = "said:done:";
+
+    /// <summary>The choices of "Vale per" in the form, when there is a shared notes folder.</summary>
+    private const string ProjectScope = "Questo progetto";
+
+    private const string SharedScope = "Tutta l'azienda (registro comune)";
     private const string SaidUndone = "said:undone:";
 
     /// <summary>The form of a new entry (tests set it): who, what, topic, by when; null when cancelled.</summary>
@@ -25,16 +30,15 @@ public partial class ProjectWindow
         return said.Where(e => e.Who.Length > 0 && (e.Who.Equals(person.Name, StringComparison.CurrentCultureIgnoreCase) || mentions.IsMatch(e.Who))).ToList();
     }
 
-    private string SourceLabel(SaidEntry e) =>
-        e.SourceTitle is { } title && title != Said.Note ? $"call «{title}»" : "registro";
+    private static string SourceLabel(SaidEntry e) => Said.SourceLabel(e);
 
     // ---- 📒 Registro -------------------------------------------------------------------------------------------
 
     private PageContent RegistryPage(string filter)
     {
-        var all = Said.All(_vault, _settings.ProjectPath);
+        var all = Said.WithShared(_vault, _settings); // the project's and the shared registry's (what belongs to no project)
         var shown = all.Where(e => filter.Length == 0
-                                   || $"{e.Who} {e.KindWord} {e.Text} {e.Topic} {e.SourceTitle}".Contains(filter, StringComparison.CurrentCultureIgnoreCase))
+                                   || $"{e.Who} {e.KindWord} {e.Text} {e.Topic} {e.SourceTitle} {e.Project}".Contains(filter, StringComparison.CurrentCultureIgnoreCase))
             .ToList();
         var today = DateOnly.FromDateTime(DateTime.Today);
         var cards = shown.GroupBy(e => e.Date).Take(40).Select(day =>
@@ -52,14 +56,14 @@ public partial class ProjectWindow
             }
 
             var kinds = day.GroupBy(e => e.Kind).Select(g => new Chip($"{g.Count()} {Said.Word(g.Key)}", g.Key == SaidKind.Impegno && g.Any(e => e.IsOpenCommitment) ? ChipKind.Warm : ChipKind.Plain)).ToList();
-            var fromCall = day.Select(e => e.Source).Distinct().FirstOrDefault(s => s != Said.FileName);
+            var fromCall = day.Where(e => e.Project is null).Select(e => e.Source).Distinct().FirstOrDefault(s => s != Said.FileName);
             return new PageCard(day.Key.ToString("dddd d MMMM yyyy", Italian), null, kinds, NoteLinks.ToMarkdown(body.ToString().TrimEnd()),
                 fromCall ?? Said.FileName, "#8FB8E8");
         }).ToList();
 
         var open = all.Count(e => e.IsOpenCommitment);
         return new PageContent(
-            $"{all.Count} voci · {open} impegn{(open == 1 ? "o" : "i")} apert{(open == 1 ? "o" : "i")} · da {Said.FileName} e dalle call in {CallTranscripts.Folder}/ · in chat: /detto, /accordo, /impegno, /chiedi",
+            $"{all.Count} voci · {open} impegn{(open == 1 ? "o" : "i")} apert{(open == 1 ? "o" : "i")} · da {Said.FileName}{(Said.SharedPath(_settings) is null ? "" : " (del progetto e comune)")} e dalle call in {CallTranscripts.Folder}/ · in chat: /detto, /accordo, /impegno, /chiedi",
             null, cards,
             [
                 new PageButton("＋ Detto…", "said:new:info", "Un'informazione detta da qualcuno (anche /detto Nome: cosa)"),
@@ -77,8 +81,9 @@ public partial class ProjectWindow
     private PageContent CommitmentsPage(string filter)
     {
         var today = DateOnly.FromDateTime(DateTime.Today);
-        var all = Said.All(_vault, _settings.ProjectPath).Where(e => e.Kind == SaidKind.Impegno).ToList();
-        var open = all.Where(e => !e.Done && (filter.Length == 0 || $"{e.Who} {e.Text} {e.Topic} {e.SourceTitle}".Contains(filter, StringComparison.CurrentCultureIgnoreCase))).ToList();
+        // The company's commitments too (the shared registry, the other projects with the same shared notes), each with where it comes from.
+        var all = Said.Company(_vault, _settings).Where(e => e.Kind == SaidKind.Impegno).ToList();
+        var open = all.Where(e => !e.Done && (filter.Length == 0 || $"{e.Who} {e.Text} {e.Topic} {e.SourceTitle} {e.Project}".Contains(filter, StringComparison.CurrentCultureIgnoreCase))).ToList();
         var recentlyDone = all.Where(e => e.Done && e.Date >= today.AddDays(-14)).Take(10).ToList();
 
         PageCard Card(string title, string? subtitle, IReadOnlyList<SaidEntry> items, string accent)
@@ -109,7 +114,7 @@ public partial class ProjectWindow
             cards.Add(Card("Tocca a te", "quello che hai promesso", mineItems, "#B99BF5"));
         }
 
-        var people = NoteTitled(People.Note) is { } note ? People.Parse(note.Content) : [];
+        var people = LoadPeople().All;
         foreach (var group in open.Except(mineItems).GroupBy(e => People.Find(people, e.Who)?.Name ?? (e.Who.Length > 0 ? e.Who : "Senza nome"))
                      .OrderByDescending(g => g.Any(e => e.IsLate(today))).ThenBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase))
         {
@@ -129,6 +134,9 @@ public partial class ProjectWindow
         var lateTotal = open.Count(e => e.IsLate(today));
         return new PageContent(
             $"{open.Count} impegni aperti · {mineItems.Count} tuoi" + (lateTotal > 0 ? $" · ⚠ {lateTotal} scaduti" : "")
+            + (Said.CompanyProjects(_settings) is { Count: > 0 } others
+                ? $" · anche da {string.Join(", ", others.Select(p => p.Name))} e dal registro comune"
+                : Said.SharedPath(_settings) is null ? "" : " · anche dal registro comune")
             + " · dal registro e dalle azioni delle call · ✅ li spunta dove sono scritti",
             null, cards,
             [
@@ -151,7 +159,7 @@ public partial class ProjectWindow
         }
         else
         {
-            var people = NoteTitled(People.Note) is { } note ? People.Parse(note.Content) : [];
+            var people = LoadPeople().All;
             var names = people.Count == 0 ? "" : " — " + string.Join(", ", people.Take(10).Select(p => p.Nicknames.Count > 0 ? p.Nicknames[0] : p.Name));
             var fields = new List<Settings.Dialogs.Field>
             {
@@ -163,6 +171,11 @@ public partial class ProjectWindow
             if (kind == SaidKind.Impegno)
             {
                 fields.Add(new Settings.Dialogs.Field("Entro (AAAA-MM-GG, «venerdì», «domani», «+3»; facoltativo)"));
+            }
+
+            if (Said.SharedPath(_settings) is not null)
+            {
+                fields.Add(new Settings.Dialogs.Field("Vale per", ProjectScope, Choices: [ProjectScope, SharedScope]));
             }
 
             values = await Settings.Dialogs.FormAsync(this, kind switch
@@ -180,11 +193,13 @@ public partial class ProjectWindow
 
         var today = DateOnly.FromDateTime(DateTime.Today);
         var who = values[0].Trim();
-        var person = Said.IsMe(who, Me) ? null : (NoteTitled(People.Note) is { } peopleNote ? People.Find(People.Parse(peopleNote.Content), who) : null);
+        var person = Said.IsMe(who, Me) ? null : People.Find(LoadPeople().All, who);
         var name = Said.IsMe(who, Me) ? Me ?? "io" : person?.Name ?? who;
         var due = kind == SaidKind.Impegno && values.Length > 3 && values[3].Trim().Length > 0 ? Said.ParseDay(values[3], today) : null;
-        if (await WriteAsync(() => Said.Add(_settings.ProjectPath, new SaidEntry(today, name, kind, values[1].Trim(),
-                values[2].Trim() is { Length: > 0 } topic ? topic : null, due, false, Said.FileName, 0))))
+        var scope = kind == SaidKind.Impegno ? 4 : 3;
+        var shared = values.Length > scope && values[scope] == SharedScope;
+        var entry = new SaidEntry(today, name, kind, values[1].Trim(), values[2].Trim() is { Length: > 0 } topic ? topic : null, due, false, Said.FileName, 0);
+        if (await WriteAsync(() => _ = shared ? Said.AddShared(_settings, entry) : Said.Add(_settings.ProjectPath, entry)))
         {
             _vault.Refresh();
             Reload();
@@ -194,7 +209,7 @@ public partial class ProjectWindow
     /// <summary>"✅ …" on an Impegni card: ticked where it is written (the registry or the call's note); "↶" unticks.</summary>
     private async Task SetSaidDoneAsync(string key, bool done)
     {
-        if (Said.All(_vault, _settings.ProjectPath).FirstOrDefault(e => e.Key == key) is not { } entry)
+        if (Said.Company(_vault, _settings).FirstOrDefault(e => e.Key == key) is not { } entry)
         {
             await Settings.Dialogs.ShowMessageAsync(this, "Non trovo più quell'impegno: la nota è cambiata. Ricarico.");
             Reload();
@@ -222,7 +237,7 @@ public partial class ProjectWindow
     /// <summary>A card's own action the board runs: tick or untick a commitment.</summary>
     private async Task RunLocalCardActionAsync(string local)
     {
-        if (await RunFeatureActionAsync(local))
+        if (await RunFeatureActionAsync(local) || await MoveToSharedAsync(local))
         {
             return;
         }

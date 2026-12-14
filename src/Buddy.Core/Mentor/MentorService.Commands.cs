@@ -71,7 +71,7 @@ public sealed partial class MentorService
             }
 
             var text = call.Rest.Trim();
-            var people = PeopleNote() is { } note ? People.Named(People.Parse(note.Content), text).Select(p => p.Name).ToList() : [];
+            var people = People.Named(LoadPeople().All, text).Select(p => p.Name).ToList();
             return RecordEpisodeAsync(new Episode(DateOnly.FromDateTime(Now), Episodes.TitleFrom(text), people, text, "", "", "", []));
         }, "cosa è successo");
         Add("/resoconto", "il tuo profilo: punti di forza, da migliorare, interventi riusciti e no, voti", _ => ReportAsync());

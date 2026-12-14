@@ -60,6 +60,44 @@ public static partial class CallTranscripts
             .ToList();
     }
 
+    /// <summary>
+    /// The calls of a folder outside the vault (another project, the shared notes), newest first: its Trascrizioni folder
+    /// read from disk. With <paramref name="fullPaths"/>, each call's <see cref="CallTranscript.RelativePath"/> is its full
+    /// path, so the functions that combine it with the project folder reach it all the same.
+    /// </summary>
+    public static IReadOnlyList<CallTranscript> ListFolder(string? root, bool fullPaths)
+    {
+        if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(Path.Combine(root, Folder)))
+        {
+            return [];
+        }
+
+        try
+        {
+            return Directory.EnumerateFiles(Path.Combine(root, Folder), "*.md", SearchOption.AllDirectories)
+                .Where(f => !Path.GetRelativePath(root, f).Split('/', '\\').Any(part => part.StartsWith('.')))
+                .Select(f => Read(new VaultNote(fullPaths ? Path.GetFullPath(f) : Path.GetRelativePath(root, f).Replace('\\', '/'), File.ReadAllText(f))))
+                .OrderByDescending(c => c.Date)
+                .ThenByDescending(c => c.RelativePath, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>The company's calls (the shared notes folder's Trascrizioni), with full paths; empty without a shared folder.</summary>
+    public static IReadOnlyList<CallTranscript> Shared(BuddySettings settings) =>
+        SharedNotes.Has(settings) ? ListFolder(settings.SharedNotesPath, fullPaths: true) : [];
+
+    /// <summary>The project's calls and the company's (see <see cref="Shared"/>), newest first.</summary>
+    public static IReadOnlyList<CallTranscript> WithShared(VaultIndex vault, BuddySettings settings) =>
+        List(vault).Concat(Shared(settings)).OrderByDescending(c => c.Date).ThenByDescending(c => c.RelativePath, StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>A company call: kept in the shared notes, known by its full path.</summary>
+    public static bool IsShared(string path) => Path.IsPathRooted(path);
+
     public static CallTranscript Read(VaultNote note)
     {
         var text = note.Content.ReplaceLineEndings("\n");
@@ -181,7 +219,7 @@ public static partial class CallTranscripts
             File.Delete(file);
         }
 
-        return Path.GetRelativePath(projectPath, target);
+        return IsShared(relativePath) ? target : Path.GetRelativePath(projectPath, target); // a company call stays known by its full path
     }
 
     private static string Format(DateOnly date, IEnumerable<string> people, string? task, string state, string title, CallSummary? summary, string original,

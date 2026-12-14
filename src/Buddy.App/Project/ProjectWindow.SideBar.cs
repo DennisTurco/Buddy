@@ -21,21 +21,9 @@ public partial class ProjectWindow
     private void BuildProjectMenu()
     {
         _projectMenu.Items.Clear();
-        foreach (var preset in _settings.Presets.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase))
+        // Grouped by company: the projects sharing a shared notes folder under its name.
+        foreach (var item in ProjectMenu.Items(_settings, MenuItemToggleType.Radio, preset => PresetRequested?.Invoke(preset.Name), clickCurrent: false))
         {
-            var current = string.Equals(preset.Name, _settings.ActivePreset, StringComparison.OrdinalIgnoreCase);
-            var item = new MenuItem
-            {
-                Header = preset.Name,
-                ToggleType = MenuItemToggleType.Radio,
-                IsChecked = current,
-            };
-            ToolTip.SetTip(item, preset.ProjectPath);
-            if (!current)
-            {
-                item.Click += (_, _) => PresetRequested?.Invoke(preset.Name);
-            }
-
             _projectMenu.Items.Add(item);
         }
 

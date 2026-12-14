@@ -262,7 +262,7 @@ public partial class ProjectWindow
         }
 
         // How things stand with the people of the project.
-        if (NoteTitled(People.Note) is { } peopleNote && People.Parse(peopleNote.Content) is { Count: > 0 } people)
+        if (LoadPeople().All is { Count: > 0 } people)
         {
             var (counts, unset) = ProfileTrends.Relationships(people);
             if (counts.Any(c => c.Count > 0))

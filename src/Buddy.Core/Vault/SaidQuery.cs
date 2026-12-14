@@ -39,7 +39,7 @@ public static partial class SaidQuery
         int Score(string who, string text) => (AboutNamed(who) ? 3 : 0) + (AboutNamed(text) ? 2 : 0) + words.Count(w => text.Contains(w, StringComparison.CurrentCultureIgnoreCase));
 
         var picked = entries
-            .Select(e => (Entry: e, Score: Score(e.Who, $"{e.Text} {e.Topic} {e.SourceTitle}")))
+            .Select(e => (Entry: e, Score: Score(e.Who, $"{e.Text} {e.Topic} {e.SourceTitle} {e.Project}")))
             .Where(x => named.Count == 0 && words.Count == 0 ? x.Entry.Date >= today.AddDays(-RecentDays) : x.Score > 0)
             .OrderByDescending(x => x.Score).ThenByDescending(x => x.Entry.Date)
             .Take(MaxEntries).Select(x => x.Entry)
@@ -67,7 +67,7 @@ public static partial class SaidQuery
 
         foreach (var e in picked)
         {
-            var source = e.SourceTitle is { } title && title != Said.Note ? $"call «{title}»" : "registro";
+            var source = Said.SourceLabel(e);
             prompt.AppendLine($"- {e.Date:yyyy-MM-dd} · {(e.Who.Length > 0 ? e.Who : "?")} · {e.KindWord}"
                               + (e.Kind == SaidKind.Impegno ? (e.Done ? " (fatto)" : " (aperto)") : "")
                               + $" · {e.Text}"
