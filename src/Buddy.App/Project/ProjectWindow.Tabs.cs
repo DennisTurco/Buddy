@@ -19,7 +19,7 @@ public partial class ProjectWindow
         ("progress", [("week", "Settimana"), ("flow", "Flusso"), ("costs", "Costi"), ("profile", "Il mio profilo")]),
         ("persons", [("people", "Persone"), ("episodes", "Episodi")]),
         ("talks", [("calls", "Trascrizioni"), ("registry", "Registro"), ("commitments", "Impegni")]),
-        ("reference", [("decisions", "Decisioni"), ("glossary", "Glossario")]),
+        ("reference", [("health", "Stato"), ("decisions", "Decisioni"), ("pending", "Da decidere"), ("risks", "Rischi"), ("notdoing", "Non facciamo"), ("glossary", "Glossario")]),
     ];
 
     /// <summary>The tab each page with tabs showed last, in this window.</summary>

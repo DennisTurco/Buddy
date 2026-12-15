@@ -198,7 +198,7 @@ internal static class Snapshot
             services.GetRequiredService<Buddy.Core.Claude.ClaudeUsage>(),
             Logo.Mascot(services.GetRequiredService<IOptions<BuddySettings>>().Value.Appearance, services.GetRequiredService<PetWindow>().Sprites));
         project.Show();
-        foreach (var view in new[] { "overview", "goals", "company", "board", "calendar", "archive", "manualtests", "webtests", "notes", "graph", "week", "flow", "costs", "decisions", "glossary", "people", "episodes", "profile", "calls", "registry", "commitments" })
+        foreach (var view in new[] { "overview", "goals", "company", "board", "calendar", "archive", "manualtests", "webtests", "notes", "graph", "week", "flow", "costs", "health", "decisions", "pending", "risks", "notdoing", "cleanup", "glossary", "people", "episodes", "profile", "calls", "registry", "commitments" })
         {
             project.ShowView(view);
             if (view is "week" or "flow")
@@ -239,6 +239,21 @@ internal static class Snapshot
                 await Task.Delay(TimeSpan.FromSeconds(1));
                 await FlushAsync();
                 Save(project, Path.Combine(folder, "project-notes-images.png"));
+            }
+
+            // Files that are not notes, read in place (Word, SQL).
+            if (view == "notes" && project.FindControl<ListBox>("NotesList") is { } files)
+            {
+                foreach (var extension in new[] { ".docx", ".sql" })
+                {
+                    if (files.Items.OfType<Project.VaultFileView>().FirstOrDefault(f => f.Name.EndsWith(extension, StringComparison.OrdinalIgnoreCase)) is { } file)
+                    {
+                        files.SelectedItem = file;
+                        await Task.Delay(TimeSpan.FromSeconds(1.5));
+                        await FlushAsync();
+                        Save(project, Path.Combine(folder, $"project-notes-file{extension}.png"));
+                    }
+                }
             }
 
             if (view == "overview" && project.FindControl<ScrollViewer>("OverviewView") is { } overview)

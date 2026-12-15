@@ -28,6 +28,7 @@ public partial class ProjectWindow
         UpdateNoteTitle();
         UpdateDraftBar(note);
         RenameNoteButton.IsVisible = note is not null && CanManageSelectedNote;
+        EditNoteButton.IsVisible = _editedNote is null;
         DeleteNoteButton.IsVisible = note is not null && CanManageSelectedNote;
         NoteViewer.Markdown = note?.Markdown ?? "";
         NoteScroller.Offset = new Vector(0, 0);
@@ -300,6 +301,11 @@ public partial class ProjectWindow
 
     private async void OnDeleteNoteClick(object? sender, RoutedEventArgs e)
     {
+        if (await DeleteSelectedVaultFileAsync())
+        {
+            return;
+        }
+
         if (NotesList.SelectedItem is not NoteView note
             || !await Settings.Dialogs.ConfirmAsync(this,
                 $"Eliminare la nota «{note.Title}»? Finisce nel cestino del vault (.trash), da cui si può recuperare.", "Elimina"))
@@ -316,6 +322,11 @@ public partial class ProjectWindow
 
     private void OnOpenSelectedNoteClick(object? sender, RoutedEventArgs e)
     {
+        if (OpenSelectedVaultFile())
+        {
+            return;
+        }
+
         if (NotesList.SelectedItem is NoteView note)
         {
             OpenInObsidian(note.Note.RelativePath);
@@ -324,6 +335,11 @@ public partial class ProjectWindow
 
     private void OnRevealSelectedNoteClick(object? sender, RoutedEventArgs e)
     {
+        if (RevealSelectedVaultFile())
+        {
+            return;
+        }
+
         if (NotesList.SelectedItem is NoteView note)
         {
             Shell.Reveal(FullPath(note.Note.RelativePath));

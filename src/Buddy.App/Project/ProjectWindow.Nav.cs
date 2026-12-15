@@ -13,7 +13,7 @@ public partial class ProjectWindow
     [
         ("", "", ["overview", "objectives", "work", "tests", "progress"]),
         ("team", "Persone e accordi", ["persons", "talks"]),
-        ("knowledge", "Conoscenza", ["notes", "reference"]),
+        ("knowledge", "Conoscenza", ["notes", "reference", "cleanup"]),
         (PagesGroup, "Le tue pagine", []),
         (MoreGroup, "Altro", ["graph", "aichanges", "features"]),
     ];
@@ -124,6 +124,48 @@ public partial class ProjectWindow
     private IReadOnlyList<NoteView> _shownNotes = [];
 
     private bool _notesFiltered;
+
+    /// <summary>The text the files are filtered by ("" for all).</summary>
+    private string _notesFilter = "";
+
+    /// <summary>The vault's files that are not notes, and all its folders (empty ones too), read on reload.</summary>
+    private IReadOnlyList<VaultFileView> _vaultFiles = [];
+
+    private IReadOnlyList<string> _vaultFolders = [];
+
+    /// <summary>Reads the project folder: every folder and every file the notes do not already list (hidden ones skipped).</summary>
+    private void ScanVaultFiles()
+    {
+        var root = _settings.ProjectPath;
+        if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
+        {
+            _vaultFiles = [];
+            _vaultFolders = [];
+            return;
+        }
+
+        try
+        {
+            var notes = _notes.Select(n => n.Note.RelativePath.Replace('/', Path.DirectorySeparatorChar)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System };
+            static bool Visible(string relative) => !relative.Replace('\\', '/').Split('/').Any(p => p.StartsWith('.'));
+            _vaultFolders = Directory.EnumerateDirectories(root, "*", options).Select(d => Path.GetRelativePath(root, d)).Where(Visible).ToList();
+            _vaultFiles = Buddy.Core.Vault.StaleNotes.SafeFiles(root)
+                .Select(f => (Full: f, Relative: Path.GetRelativePath(root, f)))
+                .Where(f => !notes.Contains(f.Relative))
+                .Select(f =>
+                {
+                    var info = new FileInfo(f.Full);
+                    return new VaultFileView(f.Relative, info.Length, info.LastWriteTime);
+                })
+                .ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _vaultFiles = [];
+            _vaultFolders = [];
+        }
+    }
     private bool _buildingNotes;
 
     /// <summary>
@@ -135,26 +177,64 @@ public partial class ProjectWindow
     private void BuildNotesList(NoteView? keep, NoteView? reveal = null)
     {
         _buildingNotes = true;
+        var selectedFile = NotesList.SelectedItem as VaultFileView;
         try
         {
-            var items = new List<object>();
-            foreach (var group in _shownNotes.GroupBy(n => n.Folder, StringComparer.OrdinalIgnoreCase)
-                         .OrderBy(g => g.Key.Length > 0).ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
+            // Every entry with its folder: the notes shown, then the other files (those matching the filter while filtering).
+            var entries = _shownNotes.Select(n => (Folder: n.Folder, Name: Path.GetFileName(n.Note.RelativePath), Item: (object)n))
+                .Concat(_vaultFiles.Where(f => _notesFilter.Length == 0 || f.RelativePath.Contains(_notesFilter, StringComparison.CurrentCultureIgnoreCase))
+                    .Select(f => (f.Folder, f.Name, Item: (object)f)))
+                .ToList();
+            var folders = new HashSet<string>(_notesFiltered ? [] : _vaultFolders, StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in entries)
             {
-                var open = _notesFiltered || !SettingsStore.NotesFolderClosed(group.Key);
-                items.Add(new NoteFolderHeader(group.Key, group.Count(), open));
-                items.AddRange(open ? group : group.Where(n => n.Equals(keep) || n.Equals(reveal)));
+                for (var folder = entry.Folder; folder.Length > 0; folder = Path.GetDirectoryName(folder) ?? "")
+                {
+                    folders.Add(folder);
+                }
             }
 
+            static bool Inside(string folder, string parent) =>
+                folder.Equals(parent, StringComparison.OrdinalIgnoreCase)
+                || folder.StartsWith(parent + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                || folder.StartsWith(parent + '/', StringComparison.OrdinalIgnoreCase);
+
+            var items = new List<object>();
+            void Emit(string parent)
+            {
+                // Like a code editor: the folders first, then the files, each in name order.
+                foreach (var folder in folders.Where(f => string.Equals(Path.GetDirectoryName(f) ?? "", parent, StringComparison.OrdinalIgnoreCase))
+                             .OrderBy(f => Path.GetFileName(f), StringComparer.CurrentCultureIgnoreCase))
+                {
+                    var open = _notesFiltered || !SettingsStore.NotesFolderClosed(folder);
+                    items.Add(new NoteFolderHeader(folder, entries.Count(e => Inside(e.Folder, folder)), open));
+                    if (open)
+                    {
+                        Emit(folder);
+                    }
+                    else
+                    {
+                        // A folded folder still lists the note being read (it stays selected) and the one about to be.
+                        items.AddRange(entries.Where(e => Inside(e.Folder, folder)).Select(e => e.Item)
+                            .Where(i => i.Equals(keep) || i.Equals(reveal) || i.Equals(selectedFile)));
+                    }
+                }
+
+                items.AddRange(entries.Where(e => string.Equals(e.Folder, parent, StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase).Select(e => e.Item));
+            }
+
+            Emit("");
             NotesList.ItemsSource = items;
-            NotesList.SelectedItem = keep is not null && items.Contains(keep) ? keep : null;
+            NotesList.SelectedItem = keep is not null && items.Contains(keep) ? keep
+                : keep is null && selectedFile is not null && items.Contains(selectedFile) ? selectedFile : null;
         }
         finally
         {
             _buildingNotes = false;
         }
 
-        if (!Equals(NotesList.SelectedItem, keep))
+        if (NotesList.SelectedItem is not VaultFileView && !Equals(NotesList.SelectedItem, keep))
         {
             OnNoteSelectionChanged(); // the note on screen is gone (filtered out, deleted): the view follows
         }

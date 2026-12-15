@@ -143,6 +143,7 @@ public partial class ProjectWindow
                 new("Cosa si è deciso", d.What, Required: true, Multiline: true, Height: 90, Prepare: SuggestLinks),
                 new("Perché", d.Why is null or "—" ? "" : d.Why, Multiline: true, Height: 90, Hint: "Il motivo e chi l'ha deciso", Prepare: SuggestLinks),
                 new("Task", d.TaskId ?? "", Hint: "Facoltativo, es. NUSR-2367"),
+                new("Cosa ti aspetti", d.Expected ?? "", Multiline: true, Height: 70, Hint: ExpectedHint),
                 new("Da rivedere il", d.Review?.ToString("yyyy-MM-dd") ?? "", IsDate: true, Hint: "Nessuna data"));
             if (values is null)
             {
@@ -150,10 +151,22 @@ public partial class ProjectWindow
             }
 
             var line = Decisions.Format(d.Date ?? DateOnly.FromDateTime(DateTime.Today), values[0], values[1], values[2].Length > 0 ? values[2].ToUpperInvariant() : null,
-                DateOnly.TryParse(values[3], System.Globalization.CultureInfo.InvariantCulture, out var review) ? review : null);
+                DateOnly.TryParse(values[4], System.Globalization.CultureInfo.InvariantCulture, out var review) ? review : null, values[3], d.Outcome);
             if (await WriteAsync(() => ReplaceLine(path, raw, line)))
             {
                 AfterEdit();
+            }
+
+            return true;
+        }
+
+        if ((Rest(OutcomeDecisionAction) ?? Rest(OutcomeSharedDecisionAction)) is { } outcomeRaw)
+        {
+            var shared = Rest(OutcomeSharedDecisionAction) is not null;
+            var path = Path(shared ? SharedNoteTitled(Decisions.Note) : NoteTitled(Decisions.Note), shared);
+            if (path is not null && Decisions.Parse(outcomeRaw, _settings.TaskIdPattern).FirstOrDefault() is { } decision)
+            {
+                await DecisionOutcomeAsync(path, decision);
             }
 
             return true;
@@ -182,6 +195,38 @@ public partial class ProjectWindow
         return false;
     }
 
+    /// <summary>"⚖ Com'è andata" on a decision: the line follows the prefix (the shared note's for "shared").</summary>
+    private const string OutcomeDecisionAction = "outcome:decision:";
+
+    private const string OutcomeSharedDecisionAction = "outcome:shared-decision:";
+
+    private const string ExpectedHint = "Facoltativo: cosa deve succedere se è la scelta giusta, così poi lo verifichi";
+
+    /// <summary>
+    /// Looks back on a decision: was it right, in part or wrong, and what happened; written in its line as
+    /// [esito:: …], with a new review date when it is still to be watched (else the old one goes).
+    /// </summary>
+    private async Task DecisionOutcomeAsync(string path, Decision decision)
+    {
+        var intro = decision.Expected is { } expected ? $"Ti aspettavi: {expected}" : "Non avevi scritto cosa ti aspettavi: guarda com'è andata rispetto al perché.";
+        var values = await Settings.Dialogs.FormAsync(this, $"Com'è andata: {PlainTitle(decision.What, 70)}",
+            new("Esito", decision.Outcome?.Verdict is { Length: > 0 } verdict ? verdict : Decisions.Verdicts[0], Choices: Decisions.Verdicts, Required: true, Hint: intro),
+            new("Cosa è successo", decision.Outcome?.Text ?? "", Multiline: true, Height: 90, Required: true,
+                Hint: "I fatti, poi cosa ne impari: cosa rifaresti o cambieresti la prossima volta", Prepare: SuggestLinks),
+            new("Da rivedere ancora il", "", IsDate: true, Hint: "Facoltativo: se è presto per dirlo"));
+        if (values is null)
+        {
+            return;
+        }
+
+        var outcome = new DecisionOutcome(DateOnly.FromDateTime(DateTime.Today), values[0], values[1]);
+        DateOnly? review = DateOnly.TryParse(values[2], System.Globalization.CultureInfo.InvariantCulture, out var again) ? again : null;
+        if (await WriteAsync(() => ReplaceLine(path, decision.Raw, Decisions.WithOutcome(decision, outcome, review, decision.Expected))))
+        {
+            AfterEdit();
+        }
+    }
+
     /// <summary>Replaces a line of a note in place (refused, with a message, if the note changed meanwhile).</summary>
     private static void ReplaceLine(string path, string oldLine, string newLine) => VaultWriter.ReplaceBlock(path, oldLine, newLine);
 
@@ -196,7 +241,7 @@ public partial class ProjectWindow
             .OrderByDescending(x => x.Decision.Date ?? DateOnly.MinValue).ToList();
         var today = DateOnly.FromDateTime(DateTime.Today);
         var shown = all.Where(x => filter.Length == 0 || x.Decision.Raw.Contains(filter, StringComparison.CurrentCultureIgnoreCase))
-            .OrderBy(x => x.Decision.IsDue(today) ? 0 : 1).ToList(); // the ones to look at again first
+            .OrderBy(x => x.Decision.AwaitsOutcome(today) ? 0 : 1).ToList(); // the ones to look at again first
         var cards = shown.Select(x =>
         {
             var d = x.Decision;
@@ -217,6 +262,27 @@ public partial class ProjectWindow
                     ? new Chip($"⏰ da rivedere dal {review.ToString("d MMM", Italian)}", ChipKind.Hot)
                     : new Chip($"⏰ si rivede il {review.ToString("d MMM yyyy", Italian)}", ChipKind.Plain));
             }
+            else if (d.AwaitsOutcome(today))
+            {
+                chips.Add(new Chip("⚖ com'è andata?", ChipKind.Warm));
+            }
+
+            if (d.Outcome is { Verdict.Length: > 0 } outcome)
+            {
+                chips.Add(new Chip(outcome.Verdict switch { "giusta" => "✓ giusta", "sbagliata" => "✕ sbagliata", _ => "~ in parte" },
+                    outcome.Verdict switch { "giusta" => ChipKind.Plain, "sbagliata" => ChipKind.Hot, _ => ChipKind.Warm }));
+            }
+
+            var looked = new System.Text.StringBuilder();
+            if (d.Expected is not null)
+            {
+                looked.Append($"\n\n**Ti aspettavi:** {d.Expected}");
+            }
+
+            if (d.Outcome is { } done)
+            {
+                looked.Append($"\n\n**Com'è andata{(done.Date is { } when ? $" ({when.ToString("d MMM yyyy", Italian)})" : "")}:** {(done.Text.Length > 0 ? done.Text : done.Verdict)}");
+            }
 
             // A short title; when the decision is longer, the text goes on from where the title stops (not said twice).
             var title = PlainTitle(d.What, 90);
@@ -226,23 +292,43 @@ public partial class ProjectWindow
                 title,
                 d.Date?.ToString("d MMMM yyyy", Italian),
                 chips,
-                NoteLinks.ToMarkdown(rest + (d.Why is null ? "" : $"**Perché:** {d.Why}")),
+                NoteLinks.ToMarkdown(rest + (d.Why is null ? "" : $"**Perché:** {d.Why}") + looked),
                 x.Shared ? null : note?.RelativePath,
                 "#F2B544")
             {
                 OpensPanel = true,
                 TaskId = d.TaskId,
-                Actions = new[] { new PageCardAction("✏ Modifica", "Cambia cosa, perché, task o quando rivederla", "") { Local = (x.Shared ? EditSharedDecisionAction : EditDecisionAction) + d.Raw } }
+                Actions = new[]
+                    {
+                        new PageCardAction("✏ Modifica", "Cambia cosa, perché, cosa ti aspetti, task o quando rivederla", "") { Local = (x.Shared ? EditSharedDecisionAction : EditDecisionAction) + d.Raw },
+                        new PageCardAction("⚖ Com'è andata", "Rivedi la decisione: era giusta? Cosa è successo e cosa ne impari", "")
+                            { Local = (x.Shared ? OutcomeSharedDecisionAction : OutcomeDecisionAction) + d.Raw },
+                        new PageCardAction("🧠 Pre-mortem", "Immagina che questa scelta sia fallita: perché? Claude propone i rischi da registrare", "")
+                            { Local = ChatCommandAction + "/premortem decisione: " + PlainTitle(d.What, 300) },
+                    }
                     .Concat(x.Shared || !SharedNotes.Has(_settings) ? [] : [MoveToSharedButton(MoveDecisionAction + d.Raw, "la decisione")]).ToList(),
             };
         }).ToList();
         var tasks = all.Where(x => x.Decision.TaskId is not null).Select(x => x.Decision.TaskId).Distinct().Count();
+        var tally = Decisions.Tally(all.Select(x => x.Decision));
+        var lookedBack = tally.Sum(t => t.Count);
+        var track = lookedBack == 0 ? ""
+            : $" · riviste {lookedBack}: " + string.Join(", ", tally.Where(t => t.Count > 0).Select(t => $"{t.Count} {(t.Count == 1 ? t.Verdict : t.Verdict switch { "giusta" => "giuste", "sbagliata" => "sbagliate", _ => t.Verdict })}"));
+        var awaiting = all.Count(x => x.Decision.AwaitsOutcome(today));
+        track += awaiting == 0 ? "" : $" · {awaiting} da rivedere";
         return new PageContent(
             note is null && sharedNote is null ? "Nel vault non c'è ancora la nota «Decisioni»: la crea il primo «Registra decisione»."
-                : $"{all.Count} decisioni su {tasks} task{(shared.Count > 0 ? $" (di cui {shared.Count} comuni)" : "")} · le scelte fatte e perché, che Claude non deve contraddire",
+                : $"{all.Count} decisioni su {tasks} task{(shared.Count > 0 ? $" (di cui {shared.Count} comuni)" : "")}{track} · le scelte fatte e perché, che Claude non deve contraddire",
             null, cards,
-            [new PageButton("＋ Registra decisione", "decision:new", "Una riga in Decisioni.md: cosa, perché e il task")],
-            filter.Length > 0 ? "Nessuna decisione corrisponde alla ricerca." : "Nessuna decisione registrata.");
+            [
+                new PageButton("＋ Registra decisione", "decision:new", "Una riga in Decisioni.md: cosa, perché e il task"),
+                new PageButton("🧠 Aiutami a decidere…", "decide:ask", "Claude ti aiuta a scegliere: opzioni, criteri pesati, costo del rimandare, raccomandazione"),
+            ],
+            filter.Length > 0 ? "Nessuna decisione corrisponde alla ricerca." : "Nessuna decisione registrata.")
+        {
+            Charts = filter.Length > 0 || DecisionsChart() is not { } chart ? [] : [chart],
+            ChartsFirst = true,
+        };
     }
 
     private async Task NewDecisionAsync()
@@ -254,7 +340,8 @@ public partial class ProjectWindow
                 new("Cosa si è deciso", Required: true, Multiline: true, Height: 90, Hint: "Una frase: la scelta, non la discussione", Prepare: SuggestLinks),
                 new("Perché", Multiline: true, Height: 90, Hint: "Il motivo e chi l'ha deciso", Prepare: SuggestLinks),
                 new("Task", task, Hint: "Facoltativo, es. NUSR-2367"),
-                new("Da rivedere il", IsDate: true, Hint: "Facoltativo: per una scelta fatta «per ora»"),
+                new("Cosa ti aspetti", Multiline: true, Height: 70, Hint: ExpectedHint),
+                new("Da rivedere il", IsDate: true, Hint: "Facoltativo: per una scelta fatta «per ora», o per vedere se è andata come ti aspetti"),
                 ScopeField()!,
             }.Where(f => f is not null).ToArray());
         if (values is null)
@@ -263,8 +350,8 @@ public partial class ProjectWindow
         }
 
         var line = Decisions.Format(DateOnly.FromDateTime(DateTime.Today), values[0], values[1], values[2].Length > 0 ? values[2].ToUpperInvariant() : null,
-            DateOnly.TryParse(values[3], System.Globalization.CultureInfo.InvariantCulture, out var review) ? review : null);
-        var path = values.Length > 4 && values[4] == SharedScope ? SharedNotes.NewPath(_settings.SharedNotesPath, Decisions.Note)
+            DateOnly.TryParse(values[4], System.Globalization.CultureInfo.InvariantCulture, out var review) ? review : null, values[3]);
+        var path = values.Length > 5 && values[5] == SharedScope ? SharedNotes.NewPath(_settings.SharedNotesPath, Decisions.Note)
             : NoteTitled(Decisions.Note) is { } note ? FullPath(note.RelativePath) : FullPath(Decisions.Note + ".md");
         if (await WriteAsync(() =>
             {

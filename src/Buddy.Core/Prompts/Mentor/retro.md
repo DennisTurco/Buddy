@@ -24,7 +24,10 @@ avvicinarlo. Se la sezione non c'è, una riga che suggerisce /obiettivi.
    codice o ai task aperti, che lo faccia esercitare invece di delegare: per esempio "scrivi tu il test per X
    prima di chiederlo a Claude", "fai la review del tuo diff prima della PR con questa checklist", "spiega a un
    collega come funziona Y". Scrivila nella retro sotto "## Sfida", con come capire se è riuscita.
-4) Come comunico. Se Episodi.md ha episodi di questa settimana, rileggili (anche le righe "Su di me") insieme alla
+4) Risultati. Aggiungi a Risultati.md, sotto "## AAAA-QN" del trimestre, i risultati di questa settimana nel formato
+   del file (risultato e impatto, non attività; solo fatti dalle fonti; niente duplicati). Se Profilo.md ha
+   "## Direzione", nella retro aggiungi "## Direzione": una riga su cosa della settimana l'ha avvicinata (o niente).
+5) Come comunico. Se Episodi.md ha episodi di questa settimana, rileggili (anche le righe "Su di me") insieme alla
    sezione "## Come comunico" di Profilo.md e aggiornala: i modi ricorrenti di comunicare e di reagire (sotto
    pressione, nei disaccordi, con chi è diretto o con chi è vago), cosa funziona, UN punto su cui lavorare e cosa sta
    migliorando, con la data. Solo comportamenti osservati negli episodi: niente diagnosi, tipi di personalità o

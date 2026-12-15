@@ -47,6 +47,11 @@ public static class Flow
             new FlowAction("⏸ Metti in attesa", StateSkill, "attesa", "Si è bloccato: torna in Da fare con la fascia «In attesa»"),
             new FlowAction("↩ Rimetti in Da fare", StateSkill, "todo", "Non ci stai più lavorando"),
         ],
+        "fatti" =>
+        [
+            new FlowAction("↩ Riapri in corso", StateSkill, "corso",
+                "Torna in «In corso» (▶): toglie la spunta e il costo, la PR resta. Lo richiudi con /chiudi"),
+        ],
         _ => [],
     };
 

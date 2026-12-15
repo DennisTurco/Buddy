@@ -183,6 +183,61 @@ public class UiTests
     }
 
     [AvaloniaTest]
+    public async Task A_big_one_line_json_is_drawn_quickly()
+    {
+        var folder = Directory.CreateTempSubdirectory("buddy-bigjson-").FullName;
+        var path = Path.Combine(folder, "Stato startup.json");
+        File.WriteAllText(path, "{\"panels\":[" + string.Join(",", Enumerable.Range(1, 4000).Select(i =>
+            $"{{\"id\":{i},\"title\":\"Pannello {i}\",\"rawSql\":\"SELECT Nome, Stato FROM Aziende WHERE Id = {i}\"}}")) + "]}");
+        Assert.That(new FileInfo(path).Length, Is.GreaterThan(250_000));
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var view = new MarkdownView { Markdown = FilePreview.Markdown(path) };
+        var window = new Window { Content = new ScrollViewer { Content = view }, Width = 900, Height = 700 };
+        window.Show();
+        await SettleAsync();
+        watch.Stop();
+
+        TestContext.Out.WriteLine($"drawn in {watch.ElapsedMilliseconds} ms");
+        Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(6)), "headless drawing is slow: the app itself is quicker");
+        window.Close();
+        Directory.Delete(folder, recursive: true);
+    }
+
+    [AvaloniaTest]
+    public async Task A_click_on_an_image_of_a_note_opens_it_bigger()
+    {
+        var folder = Directory.CreateTempSubdirectory("buddy-image-").FullName;
+        var path = Path.Combine(folder, "schermata.png");
+        using (var bitmap = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(300, 120)))
+        {
+            bitmap.Save(path);
+        }
+
+        var view = new MarkdownView { Markdown = $"Prima\n\n![schermata]({new Uri(path).AbsoluteUri})\n\nDopo" };
+        var window = new Window { Content = view, Width = 800, Height = 400 };
+        window.Show();
+        await SettleAsync();
+        await Task.Delay(300);
+        await SettleAsync();
+
+        var field = typeof(ColorTextBlock.Avalonia.CTextBlock).GetField("_metries", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        var (block, shape) = view.GetLogicalDescendants().OfType<ColorTextBlock.Avalonia.CTextBlock>()
+            .SelectMany(b => ((System.Collections.IEnumerable)field!.GetValue(b)!).OfType<ColorTextBlock.Avalonia.Geometries.ImageGeometry>().Select(g => (b, g)))
+            .First();
+        var at = block.TranslatePoint(new Point(shape.Left + shape.Width / 2, shape.Top + shape.Height / 2), window)!.Value;
+        window.MouseDown(at, MouseButton.Left);
+        window.MouseUp(at, MouseButton.Left);
+        await SettleAsync();
+
+        var viewer = window.OwnedWindows.OfType<ImageViewerWindow>().SingleOrDefault();
+        Assert.That(viewer, Is.Not.Null, "the image opens in its own window");
+        viewer!.Close();
+        window.Close();
+        Directory.Delete(folder, recursive: true);
+    }
+
+    [AvaloniaTest]
     public async Task Bold_with_inline_code_inside_is_drawn_bold()
     {
         var view = new MarkdownView { Markdown = "- **Id 54 – `UserApiKey`**: inserire la key.\n- **Id 59 – `Data`** e **solo grassetto**" };
@@ -629,6 +684,31 @@ public class PageFindTests
 
 public class PagesAndPaletteTests
 {
+    private string _data = "";
+    private string _dataRoot = "";
+
+    /// <summary>The folded folders and other flags of the real Buddy must not change what these tests see (nor be changed).</summary>
+    [SetUp]
+    public void IsolateData()
+    {
+        _data = SettingsStore.Folder;
+        _dataRoot = Directory.CreateTempSubdirectory("buddy-pages-data-").FullName;
+        SettingsStore.Folder = _dataRoot;
+    }
+
+    [TearDown]
+    public void RestoreData()
+    {
+        SettingsStore.Folder = _data;
+        try
+        {
+            Directory.Delete(_dataRoot, recursive: true);
+        }
+        catch (IOException)
+        {
+            // still held for a moment
+        }
+    }
     private static async Task Settle()
     {
         for (var i = 0; i < 15; i++)
@@ -808,6 +888,43 @@ public class PagesAndPaletteTests
             window.ShowView("decisions");
             await Settle();
             Assert.That(Cards().Single(c => c.Title.StartsWith("Niente registrazione", StringComparison.Ordinal)).Chips.Select(c => c.Text), Does.Contain("comune"));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task A_decision_shows_what_was_expected_how_it_went_and_the_track_record()
+    {
+        var root = Directory.CreateTempSubdirectory("buddy-decision-outcome-").FullName;
+        try
+        {
+            var project = Path.Combine(root, "Demo");
+            Buddy.Core.Vault.FlowTemplate.CreateProject(project, "Demo");
+            var old = DateOnly.FromDateTime(DateTime.Today).AddDays(-40).ToString("yyyy-MM-dd");
+            File.WriteAllText(Path.Combine(project, "Decisioni.md"),
+                $"# Decisioni\n\n## {Buddy.Core.Vault.Decisions.Section}\n\n"
+                + $"- {old} · Cache sul catalogo — Perché: lento [atteso:: sotto 1 s] [esito:: 2026-12-01 · in parte — veloce, totali in ritardo]\n"
+                + $"- {old} · Solo email — Perché: costi [atteso:: nessuno chiede SMS]\n"
+                + $"- {old} · Prezzi uguali — Perché: semplice\n");
+            var settings = new BuddySettings { ProjectPath = project };
+            using var vault = new VaultIndex(Options.Create(settings));
+            var window = new ProjectWindow(vault, Options.Create(settings)) { Width = 1200, Height = 700 };
+            window.Show();
+            window.ShowView("decisions");
+            await Settle();
+
+            var cards = ((IEnumerable<PageCard>)window.PageCards.ItemsSource!).ToList();
+            // The one to look back on first: it said what to expect a month ago and has no outcome yet.
+            Assert.That(cards[0].Title, Is.EqualTo("Solo email"));
+            Assert.That(cards[0].Chips.Select(c => c.Text), Does.Contain("⚖ com'è andata?"));
+            var cache = cards.Single(c => c.Title == "Cache sul catalogo");
+            Assert.That(cache.Chips.Select(c => c.Text), Does.Contain("~ in parte"));
+            Assert.That(cache.Markdown, Does.Contain("**Ti aspettavi:** sotto 1 s").And.Contain("veloce, totali in ritardo"));
+            Assert.That(cards.Single(c => c.Title == "Prezzi uguali").Chips, Is.Empty);
+            Assert.That(window.ViewSubtitle.Text, Does.Contain("riviste 1: 1 in parte").And.Contain("1 da rivedere"));
         }
         finally
         {
@@ -1005,7 +1122,7 @@ public class PagesAndPaletteTests
             window.ShowView("decisions");
             await Settle();
             var decision = (window.PageCards.ItemsSource as IEnumerable<PageCard>)!.Single();
-            Assert.That(decision.Actions.Select(a => a.Label), Is.EqualTo(new[] { "✏ Modifica", "↗ Sposta in comune" }));
+            Assert.That(decision.Actions.Select(a => a.Label), Is.EqualTo(new[] { "✏ Modifica", "⚖ Com'è andata", "🧠 Pre-mortem", "↗ Sposta in comune" }));
         }
         finally
         {
@@ -1213,6 +1330,127 @@ public class PagesAndPaletteTests
             Assert.That(cards[4].Chips.Single().IsGood, Is.True);
             Assert.That(cards[5].Chips.Single().IsHot, Is.True);
             Assert.That(cards[5].Markdown, Does.Contain("Potevi chiedere cosa le serviva"));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task A_double_click_selects_a_word_and_a_triple_click_the_paragraph()
+    {
+        var view = new MarkdownView { Markdown = "Il task **resta** in corso fino al rilascio" };
+        var window = new Window { Content = view, Width = 800, Height = 200 };
+        window.Show();
+        await Settle();
+
+        var line = view.GetLogicalDescendants().OfType<ColorTextBlock.Avalonia.CTextBlock>().Single();
+        var origin = line.TranslatePoint(new Point(0, 0), window)!.Value;
+        var onWord = new Point(origin.X + 4, origin.Y + 6); // on "Il"
+        window.MouseDown(onWord, MouseButton.Left);
+        window.MouseUp(onWord, MouseButton.Left);
+        window.MouseDown(onWord, MouseButton.Left);
+        window.MouseUp(onWord, MouseButton.Left);
+        await Settle();
+        Assert.That(view.SelectedText, Is.EqualTo("Il"));
+
+        for (var i = 0; i < 3; i++)
+        {
+            window.MouseDown(onWord, MouseButton.Left);
+            window.MouseUp(onWord, MouseButton.Left);
+        }
+
+        await Settle();
+        Assert.That(view.SelectedText, Is.EqualTo("Il task resta in corso fino al rilascio"));
+    }
+
+    [AvaloniaTest]
+    public async Task The_notes_page_lists_every_folder_and_file_and_old_files_wait_in_da_riordinare()
+    {
+        var root = Directory.CreateTempSubdirectory("buddy-explorer-").FullName;
+        try
+        {
+            var project = Path.Combine(root, "Progetti", "Demo");
+            Buddy.Core.Vault.FlowTemplate.CreateProject(project, "Demo");
+            Directory.CreateDirectory(Path.Combine(project, "Vuota"));
+            Directory.CreateDirectory(Path.Combine(project, "Analisi"));
+            File.WriteAllText(Path.Combine(project, "Analisi", "Bozza.md"), "# Bozza\n");
+            File.WriteAllBytes(Path.Combine(project, "Analisi", "export.csv"), [1, 2, 3]);
+            File.SetLastWriteTime(Path.Combine(project, "Analisi", "Bozza.md"), DateTime.Today.AddDays(-200));
+            var settings = new BuddySettings { ProjectPath = project };
+            using var vault = new VaultIndex(Options.Create(settings));
+            var window = new ProjectWindow(vault, Options.Create(settings)) { Width = 1200, Height = 700 };
+            window.Show();
+            await Settle();
+
+            window.ShowView("notes");
+            await Settle();
+            var items = window.FindControl<ListBox>("NotesList")!.Items.Cast<object>().ToList();
+            Assert.Multiple(() =>
+            {
+                Assert.That(items.OfType<NoteFolderHeader>().Select(h => h.Title), Does.Contain("Vuota").And.Contain("Analisi"), "empty folders too");
+                Assert.That(items.OfType<VaultFileView>().Select(f => f.Name), Does.Contain("export.csv"), "files that are not notes");
+                Assert.That(items.IndexOf(items.OfType<NoteFolderHeader>().First()), Is.LessThan(items.IndexOf(items.OfType<NoteView>().First(n => n.Title == "To-Do"))),
+                    "folders first, like a code editor");
+            });
+
+            window.ShowView("cleanup");
+            await Settle();
+            var cards = (window.PageCards.ItemsSource as IEnumerable<PageCard>)!.ToList();
+            Assert.That(cards.Select(c => c.Title), Is.EqualTo(new[] { "Bozza" }), "only the old note: not the flow, not the new file");
+            Assert.That(cards[0].Actions.Select(a => a.Label), Is.EqualTo(new[] { "🗑 Elimina", "✓ Tienila", "📖 Leggi" }));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [AvaloniaTest]
+    public async Task The_state_page_draws_the_charts_and_risks_offer_an_escalation()
+    {
+        var root = Directory.CreateTempSubdirectory("buddy-state-").FullName;
+        try
+        {
+            var project = Path.Combine(root, "Progetti", "Demo");
+            Buddy.Core.Vault.FlowTemplate.CreateProject(project, "Demo");
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            File.WriteAllText(Path.Combine(project, "Rischi.md"), Risks.Template + Risks.Format(today, "Server giù", 3, 3, "Marco", null, null) + "\n");
+            File.WriteAllText(Path.Combine(project, "Non facciamo.md"), NotDoing.Template + NotDoing.Format(today, "App nativa", "budget sul web", null, null) + "\n");
+            File.WriteAllText(Path.Combine(project, "Priorità.md"), WeeklyReview.Template
+                + WeeklyReview.Format(Buddy.Core.Vault.HealthHistory.WeekOf(today), ["Chiudere il login", "Sentire Marco"]) + "\n");
+            var decisions = Path.Combine(project, "Decisioni.md");
+            File.AppendAllText(decisions, "\n" + Decisions.Format(today.AddDays(-40), "Usare Postgres", "scala meglio", null, null, "query sotto 100 ms") + "\n");
+            var decision = Decisions.Parse(File.ReadAllText(decisions), "(?!)").Single(d => d.What == "Usare Postgres");
+            File.WriteAllText(decisions, File.ReadAllText(decisions).Replace(decision.Raw,
+                Decisions.WithOutcome(decision, new DecisionOutcome(today, "giusta", "50 ms"), null, decision.Expected)));
+            var settings = new BuddySettings { ProjectPath = project };
+            using var vault = new VaultIndex(Options.Create(settings));
+            var window = new ProjectWindow(vault, Options.Create(settings)) { Width = 1200, Height = 700 };
+            window.Show();
+            await Settle();
+
+            Assert.That(window.FindControl<TextBlock>("HealthPriorities")!.Text, Does.Contain("1. Chiudere il login · 2. Sentire Marco"));
+            Assert.That(window.FindControl<TextBlock>("HealthLine")!.Text, Does.Contain("Server giù").Or.Contain("rischi"));
+
+            window.ShowView("health");
+            await Settle();
+            var charts = window.FindControl<Panel>("PageCharts")!.Children;
+            Assert.That(charts.SelectMany(c => c.GetVisualDescendants()).OfType<RiskMatrixChart>().Count(), Is.EqualTo(1));
+            Assert.That(charts.SelectMany(c => c.GetVisualDescendants()).OfType<TextBlock>().Select(t => t.Text), Does.Contain("Com'è andata con le decisioni"));
+            Assert.That((window.PageCards.ItemsSource as IEnumerable<PageCard>)!.Select(c => c.Title), Does.Contain("Server giù"));
+
+            window.ShowView("risks");
+            await Settle();
+            var risk = (window.PageCards.ItemsSource as IEnumerable<PageCard>)!.Single();
+            Assert.That(risk.Actions.Select(a => a.Label), Does.Contain("📣 Escalation"), "a high risk with no mitigation");
+            Assert.That(risk.Actions.Single(a => a.Label == "📣 Escalation").Local, Does.StartWith("chat:/escalation rischio alto: Server giù"));
+
+            window.ShowView("notdoing");
+            await Settle();
+            var no = (window.PageCards.ItemsSource as IEnumerable<PageCard>)!.Single();
+            Assert.That(no.Actions.Select(a => a.Label), Is.EqualTo(new[] { "✏ Modifica", "↩ Riconsidera" }));
         }
         finally
         {

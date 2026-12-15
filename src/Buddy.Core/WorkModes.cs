@@ -15,14 +15,14 @@ public static class WorkModes
     /// <summary>The project window's pages of the strategy (your own pages are always shown).</summary>
     public static readonly IReadOnlySet<string> StrategyPages = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "overview", "company", "goals", "notes", "graph", "decisions", "glossary", "people", "commitments", "registry", "calls", "episodes",
+        "overview", "company", "goals", "notes", "graph", "decisions", "pending", "risks", "notdoing", "health", "glossary", "cleanup", "people", "commitments", "registry", "calls", "episodes",
         "week", "profile", "features",
     };
 
     /// <summary>The project window's pages of the execution (your own pages are always shown).</summary>
     public static readonly IReadOnlySet<string> ExecutionPages = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "overview", "board", "archive", "manualtests", "webtests", "notes", "week", "flow", "costs", "aichanges",
+        "overview", "board", "archive", "manualtests", "webtests", "notes", "cleanup", "week", "flow", "costs", "aichanges",
         "features",
     };
 

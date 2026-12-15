@@ -20,6 +20,12 @@ public sealed class ClaudeSettings
     /// </summary>
     public bool AutoModel { get; set; }
 
+    /// <summary>
+    /// The approach to the work Claude should follow, in free text (e.g. Clean Code and The Clean Coder by Robert C.
+    /// Martin); appended to its system prompt. Empty adds nothing.
+    /// </summary>
+    public string WorkGuidelines { get; set; } = "";
+
     /// <summary>Daily Claude spend (dollars) after which the buddy says so and offers a lighter model; 0 = no limit.</summary>
     public decimal DailyBudgetUsd { get; set; } = 5;
 

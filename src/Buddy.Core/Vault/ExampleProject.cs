@@ -40,7 +40,9 @@ public static class ExampleProject
             $"- {Day(0)} · capire perché la pagina ordini è lenta con più di 1000 righe\n"
             + $"- {Day(0)} · forse un filtro per data negli ordini\n");
         Append(folder, "Decisioni.md",
-            $"- {Day(10)} · Le date si salvano in UTC e si mostrano nell'ora locale — Perché: utenti in più fusi orari · T-001\n");
+            $"- {Day(10)} · Le date si salvano in UTC e si mostrano nell'ora locale — Perché: utenti in più fusi orari · T-001\n"
+            + $"- {Day(40)} · Il riepilogo ordini si calcola di notte invece che a ogni apertura — Perché: la pagina era lenta [atteso:: pagina sotto 1 secondo, nessun reclamo sui totali] [esito:: {Day(5)} · in parte — veloce, ma i totali del giorno arrivano solo l'indomani e due clienti l'hanno segnalato]\n"
+            + $"- {Day(35)} · Le notifiche partono solo via email, niente SMS per ora — Perché: costi [atteso:: nessuna richiesta di SMS dai clienti]\n");
         Append(folder, "Glossario.md",
             "- **Ordine evaso** — ordine spedito e fatturato; da lì non si modifica più\n");
         Append(folder, "Persone.md",

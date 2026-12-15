@@ -28,6 +28,7 @@ public static partial class BoardMoves
     public static string? Refusal(string from, string to) => (from, to) switch
     {
         _ when from == to => "",
+        ("fatti", "corso") => null, // reopened: work on it again (see Reopened)
         ("appunti", _) => "Gli appunti diventano task con /smista (che dà l'ID e sceglie dove metterli).",
         (_, "fatti") => "Per chiudere un task usa /chiudi ID (scrive la PR e il costo).",
         (_, "rifiutati") => "Per rifiutare usa /rifiuta ID motivo.",
@@ -62,7 +63,8 @@ public static partial class BoardMoves
             throw new InvalidOperationException(refusal.Length == 0 ? "La voce è già lì." : refusal);
         }
 
-        var moved = SetState(item.Raw, to.Key switch { "attesa" => Waiting, "corso" => Working, _ => null }, item.Id);
+        var raw = from.Key == "fatti" ? Reopened(item.Raw) : item.Raw;
+        var moved = SetState(raw, to.Key switch { "attesa" => Waiting, "corso" => Working, _ => null }, item.Id);
         var source = Path.Combine(projectPath, from.NotePath);
         var target = Path.Combine(projectPath, to.NotePath);
         if (string.Equals(source, target, StringComparison.OrdinalIgnoreCase))
@@ -73,6 +75,17 @@ public static partial class BoardMoves
 
         VaultWriter.AppendItem(target, FirstSection(target) ?? "", moved);
         VaultWriter.ReplaceBlock(source, item.Raw, "");
+    }
+
+    /// <summary>
+    /// A closed task taken back from Fatti: the tick removed and its " · costo: …" dropped (/chiudi writes it again
+    /// when it closes); the PR, the rework count and the fields stay.
+    /// </summary>
+    public static string Reopened(string raw)
+    {
+        var lines = raw.Replace("\r\n", "\n").Split('\n');
+        lines[0] = Cost().Replace(Ticked().Replace(lines[0], "$1[ ]", 1), "");
+        return string.Join('\n', lines);
     }
 
     public const string Waiting = "⏸";
@@ -126,6 +139,12 @@ public static partial class BoardMoves
 
     [GeneratedRegex(@"^\s*- (?:\[[ xX]\] )?")]
     private static partial Regex Box();
+
+    [GeneratedRegex(@"^(\s*- )\[[xX]\]")]
+    private static partial Regex Ticked();
+
+    [GeneratedRegex(@" · costo: [^·\[]*?(?=\s*(?: · |\[|$))")]
+    private static partial Regex Cost();
 }
 
 /// <summary>

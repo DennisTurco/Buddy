@@ -26,6 +26,9 @@ public sealed record NewEntry
     /// <summary>The goal the task serves ([obiettivo:: Nome], see <see cref="Goals"/>); empty: none.</summary>
     public string Goal { get; init; } = "";
 
+    /// <summary>The task this one is a part of ([parte:: T-004]): a subtask; empty: none.</summary>
+    public string Parent { get; init; } = "";
+
     public string Context { get; init; } = "";
 
     public string Where { get; init; } = "";
@@ -72,6 +75,9 @@ public static partial class BoardEntries
 
     public static readonly string[] Priorities = ["P1", "P2", "P3"];
 
+    /// <summary>The field of a subtask that names its parent task ([parte:: T-004]).</summary>
+    public const string ParentField = "parte";
+
     /// <summary>"- 2026-11-06 · Titolo [tag:: bug, ui]" and the details as nested lines.</summary>
     public static string Appunto(NewEntry entry, DateOnly day)
     {
@@ -89,7 +95,7 @@ public static partial class BoardEntries
     {
         var text = new StringBuilder($"- [ ] {id} · {day:yyyy-MM-dd} · {Line(entry.Title)}");
         text.Append(Field("priorita", entry.Priority)).Append(Field("stima", entry.Estimate)).Append(TagField(entry.Tags)).Append(Field("tipo", entry.Type))
-            .Append(Field(Goals.CardField, entry.Goal));
+            .Append(Field(Goals.CardField, entry.Goal)).Append(Field(ParentField, entry.Parent));
         AppendDetail(text, "Contesto", entry.Context);
         AppendDetail(text, "Dove", entry.Where);
         AppendDetail(text, "Fatto quando", entry.DoneWhen);
@@ -111,7 +117,7 @@ public static partial class BoardEntries
         }
 
         text.Append(Field("priorita", entry.Priority)).Append(Field("stima", entry.Estimate)).Append(TagField(entry.Tags));
-        text.Append(Field("tipo", entry.Type)).Append(Field(Goals.CardField, entry.Goal));
+        text.Append(Field("tipo", entry.Type)).Append(Field(Goals.CardField, entry.Goal)).Append(Field(ParentField, entry.Parent));
         AppendDetail(text, "Contesto", entry.Context);
         AppendDetail(text, "Dove", entry.Where);
         AppendDetail(text, "Fatto quando", entry.DoneWhen);

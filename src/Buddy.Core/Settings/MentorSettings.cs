@@ -12,6 +12,9 @@ public sealed class MentorSettings
     /// <summary>How the buddy calls the user.</summary>
     public string UserName { get; set; } = "";
 
+    /// <summary>Who the user reports to: the default person of /colloquio (the 1:1s); empty: asked in the command.</summary>
+    public string Manager { get; set; } = "";
+
     /// <summary>The user's interests (music, films, chess...): topics of the off-topic chats that keep company.</summary>
     public List<string> Interests { get; set; } = [];
 

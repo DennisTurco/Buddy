@@ -27,6 +27,32 @@ public static class MentorPrompts
 
     public static string JournalLayout => PromptLibrary.Render("Mentor/journal-layout");
 
+    /// <summary>
+    /// Brings Risultati.md up to date from the journal and the project; <paramref name="year"/> set: also the year's story
+    /// for the annual review, else the quarter's summary.
+    /// </summary>
+    public static string Results(MentorSettings settings, string today, int? year) => PromptLibrary.Render("Mentor/results",
+        ("persona", Persona(settings)), ("journal_layout", JournalLayout), ("today", today),
+        ("scope", year is null ? "per il trimestre in corso" : $"per tutto il {year}"),
+        ("summary_step", year is { } y ? PromptLibrary.Render("Mentor/results-summary-year", ("year", y.ToString(System.Globalization.CultureInfo.InvariantCulture)))
+            : PromptLibrary.Render("Mentor/results-summary-quarter")));
+
+    /// <summary>Where the user wants to be in one or two years, written as "## Direzione" in Profilo.md.</summary>
+    public static string SaveDirection(MentorSettings settings, string today, string answer) => PromptLibrary.Render("Mentor/direction",
+        ("persona", Persona(settings)), ("journal_layout", JournalLayout), ("today", today), ("answer", answer));
+
+    /// <summary>The 1:1 with the manager prepared in Colloqui/&lt;day&gt;.md: done, help needed, questions, last commitments.</summary>
+    public static string OneToOne(MentorSettings settings, string today, string day, string manager, string? managerCard) =>
+        PromptLibrary.Render("Mentor/one-to-one",
+            ("persona", Persona(settings)), ("journal_layout", JournalLayout), ("today", today), ("day", day), ("manager", manager),
+            ("manager_card", managerCard is null ? "" : $"Scheda di {manager} (da Persone):\n{managerCard}"));
+
+    /// <summary>How the 1:1 went: feedback and commitments in the meeting's note and the feedback in Profilo.md.</summary>
+    public static string OneToOneOutcome(MentorSettings settings, string today, string day, string manager, string answer) =>
+        PromptLibrary.Render("Mentor/one-to-one-outcome",
+            ("persona", Persona(settings)), ("journal_layout", JournalLayout), ("profile_rules", PersonalProfileRules), ("today", today),
+            ("day", day), ("manager", manager), ("answer", answer));
+
     /// <summary>How the personal profile is kept: useful to the mentor, respectful, never clinical.</summary>
     public static string PersonalProfileRules => PromptLibrary.Render("Mentor/personal-profile-rules");
 

@@ -93,7 +93,7 @@ public static class Icons
 
         // The pages of the project window and the headings of its panels.
         ["🏠"] = "IconHome", ["📋"] = "IconBoard", ["🗄"] = "IconArchive", ["📚"] = "IconBook", ["📖"] = "IconBookOpen",
-        ["📅"] = "IconCalendar", ["💳"] = "IconCard", ["⚖"] = "IconScale", ["👥"] = "IconUsers", ["📓"] = "IconJournal",
+        ["📅"] = "IconCalendar", ["📣"] = "IconMegaphone", ["🚦"] = "IconTraffic", ["💳"] = "IconCard", ["⚖"] = "IconScale", ["👥"] = "IconUsers", ["📓"] = "IconJournal",
         ["🎙"] = "IconMic", ["🔀"] = "IconPullRequest", ["📁"] = "IconFolder", ["＋"] = "IconPlus", ["📈"] = "IconChart",
         ["⚡"] = "IconBolt", ["🩺"] = "IconPulse", ["🤖"] = "IconBot", ["📸"] = "IconCamera", ["⏸"] = "IconPause",
         ["🔍"] = "IconSearch", ["📒"] = "IconList", ["🪞"] = "IconProfile", ["🎯"] = "IconTarget", ["⚙"] = "IconGear",

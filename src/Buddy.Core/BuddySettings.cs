@@ -42,6 +42,12 @@ public sealed class BuddySettings
     /// </summary>
     public string WorkMode { get; set; } = WorkModes.All;
 
+    /// <summary>Hours a week you can give the current project: what the promised work is weighed against. Saved with the project.</summary>
+    public double WeeklyHours { get; set; } = 30;
+
+    /// <summary>The current project's own image (its logo), shown in the project window instead of the buddy; empty: the buddy. Saved with the project.</summary>
+    public string ProjectIcon { get; set; } = "";
+
     /// <summary>The preferred behaviours switched away from the skills' own (key → on), see <see cref="Claude.Behaviors"/>.</summary>
     public Dictionary<string, bool> Behaviors { get; set; } = [];
 

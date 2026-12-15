@@ -40,6 +40,19 @@ public class BehaviorsTests
     }
 
     [Test]
+    public void Work_guidelines_join_the_system_prompt_only_when_written()
+    {
+        var settings = new BuddySettings { Assistant = { QuickReplies = false }, Claude = { WorkGuidelines = "  \n " } };
+        Assert.That(Behaviors.SystemPrompt(settings), Is.Null, "blank guidelines change nothing");
+
+        settings.Claude.WorkGuidelines = "Principi di Clean Code (Robert C. Martin)\nThe Clean Coder: niente stime irrealistiche";
+        var prompt = Behaviors.SystemPrompt(settings)!;
+
+        Assert.That(prompt, Does.Contain("approccio al lavoro"));
+        Assert.That(prompt, Does.EndWith("Principi di Clean Code (Robert C. Martin)\nThe Clean Coder: niente stime irrealistiche"));
+    }
+
+    [Test]
     public void The_session_passes_one_system_prompt_with_quick_replies_and_preferences()
     {
         var args = Args(new BuddySettings { Behaviors = new() { ["breve"] = true } });

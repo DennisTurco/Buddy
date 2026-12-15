@@ -56,17 +56,164 @@ public sealed class MarkdownView : UserControl
         AddHandler(KeyDownEvent, OnCopyKey, Avalonia.Interactivity.RoutingStrategies.Tunnel);
 
         // After the viewer has moved the selection (its handlers run first), before the frame is drawn.
-        AddHandler(PointerPressedEvent, (_, _) => SelectionOrder.Fix(_viewer), Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            _clickSelection = ClickSelection(e);
+            _imagePress = e.ClickCount == 1 && e.GetCurrentPoint(null).Properties.IsLeftButtonPressed && ImageAt(e) is not null
+                ? e.GetPosition(this) : null;
+            SelectionOrder.Fix(_viewer);
+        }, Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(PointerMovedEvent, (_, e) =>
         {
             SelectionOrder.Fix(_viewer);
             RestoreTextCursor(e.Source);
+            ShowImageCursor(e);
         }, Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
-        AddHandler(PointerReleasedEvent, (_, _) => SelectionOrder.Fix(_viewer), Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(PointerReleasedEvent, (_, e) =>
+        {
+            // A click (not a drag to select) on an image opens it at full size.
+            if (_imagePress is { } pressed && (e.GetPosition(this) - pressed) is var moved && Math.Abs(moved.X) < 4 && Math.Abs(moved.Y) < 4
+                && ImageAt(e) is { } image)
+            {
+                ImageViewerWindow.Show(image, this);
+            }
+
+            _imagePress = null;
+            // After the viewer's own release, which ends its drag selection (empty, for a click).
+            if (_clickSelection is { } click)
+            {
+                _clickSelection = null;
+                click.Block.Select(click.From, click.To);
+            }
+
+            SelectionOrder.Fix(_viewer);
+        }, Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(KeyUpEvent, (_, _) => SelectionOrder.Fix(_viewer), Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
     private static readonly Cursor TextCursor = new(StandardCursorType.Ibeam);
+
+    private static readonly System.Reflection.PropertyInfo? PointerIndex = typeof(ColorTextBlock.Avalonia.PhysicalTextPointer).GetProperty("Index");
+
+    /// <summary>
+    /// Like a text editor: a double click selects the word under the pointer, a triple click the whole paragraph
+    /// (the viewer itself only selects by dragging).
+    /// </summary>
+    private (ColorTextBlock.Avalonia.CTextBlock Block, int From, int To)? ClickSelection(PointerPressedEventArgs e)
+    {
+        // The viewer takes the press on its scroll presenter: the paragraph is the innermost text block under the pointer.
+        bool Under(ColorTextBlock.Avalonia.CTextBlock b)
+        {
+            var p = e.GetPosition(b);
+            return b.IsEffectivelyVisible && p.X >= 0 && p.Y >= 0 && p.X <= b.Bounds.Width && p.Y <= b.Bounds.Height;
+        }
+
+        if (e.ClickCount < 2 || !e.GetCurrentPoint(null).Properties.IsLeftButtonPressed
+            || _viewer.GetLogicalDescendants().OfType<ColorTextBlock.Avalonia.CTextBlock>().LastOrDefault(Under) is not { } block
+            || block.Text is not { Length: > 0 } text)
+        {
+            return null;
+        }
+
+        if (e.ClickCount >= 3)
+        {
+            return (block, 0, text.Length);
+        }
+
+        var point = e.GetPosition(block);
+        if (block.CalcuatePointerFrom(point.X, point.Y) is not { } pointer || PointerIndex?.GetValue(pointer) is not int index)
+        {
+            return null;
+        }
+
+        index = Math.Clamp(index, 0, text.Length - 1);
+        static bool InWord(char c) => char.IsLetterOrDigit(c) || c is '_' or '\'' or '’' or '-';
+        if (!InWord(text[index]) && index > 0 && InWord(text[index - 1]))
+        {
+            index--; // just after the word's last letter
+        }
+
+        if (!InWord(text[index]))
+        {
+            return null;
+        }
+
+        var start = index;
+        while (start > 0 && InWord(text[start - 1]))
+        {
+            start--;
+        }
+
+        var end = index + 1;
+        while (end < text.Length && InWord(text[end]))
+        {
+            end++;
+        }
+
+        return (block, start, end);
+    }
+
+    /// <summary>The word or paragraph a double or triple click selects, applied when the button is released.</summary>
+    private (ColorTextBlock.Avalonia.CTextBlock Block, int From, int To)? _clickSelection;
+
+    private Point? _imagePress;
+
+    private ColorTextBlock.Avalonia.CTextBlock? _handBlock;
+
+    private static readonly System.Reflection.FieldInfo? Geometries =
+        typeof(ColorTextBlock.Avalonia.CTextBlock).GetField("_metries", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+
+    private static readonly Cursor HandCursor = new(StandardCursorType.Hand);
+
+    /// <summary>The image drawn under the pointer, if any (the viewer draws images inside its paragraphs).</summary>
+    private Avalonia.Media.IImage? ImageAt(PointerEventArgs e) => ImageUnder(e)?.Image;
+
+    private (ColorTextBlock.Avalonia.CTextBlock Block, Avalonia.Media.IImage Image)? ImageUnder(PointerEventArgs e)
+    {
+        foreach (var block in _viewer.GetLogicalDescendants().OfType<ColorTextBlock.Avalonia.CTextBlock>().Reverse())
+        {
+            var p = e.GetPosition(block);
+            if (!block.IsEffectivelyVisible || p.X < 0 || p.Y < 0 || p.X > block.Bounds.Width || p.Y > block.Bounds.Height)
+            {
+                continue;
+            }
+
+            if (Geometries?.GetValue(block) is System.Collections.IEnumerable shapes)
+            {
+                foreach (var shape in shapes.OfType<ColorTextBlock.Avalonia.Geometries.ImageGeometry>())
+                {
+                    if (shape.Image is { } image && p.X >= shape.Left && p.X <= shape.Left + shape.Width && p.Y >= shape.Top && p.Y <= shape.Top + shape.Height)
+                    {
+                        return (block, image);
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>A hand over an image, to say it can be clicked; the text cursor again once off it.</summary>
+    private void ShowImageCursor(PointerEventArgs e)
+    {
+        if (ImageUnder(e) is { } under)
+        {
+            if (_handBlock is not null && !ReferenceEquals(_handBlock, under.Block))
+            {
+                _handBlock.Cursor = TextCursor;
+            }
+
+            under.Block.Cursor = HandCursor;
+            _handBlock = under.Block;
+            ToolTip.SetTip(under.Block, "Clicca per vederla più grande");
+        }
+        else if (_handBlock is not null)
+        {
+            _handBlock.Cursor = TextCursor;
+            ToolTip.SetTip(_handBlock, null);
+            _handBlock = null;
+        }
+    }
 
     /// <summary>
     /// Leaving a link, the library sets the paragraph's cursor to the arrow (Cursor.Default), which would hide the

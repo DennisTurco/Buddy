@@ -37,7 +37,8 @@ public partial class ProjectWindow : Window
         ("persons", "👥  Persone", "Persone"),
         ("talks", "💬  Conversazioni", "Conversazioni"),
         ("notes", "📚  Note", "Note"),
-        ("reference", "⚖  Decisioni e glossario", "Decisioni e glossario"),
+        ("reference", "⚖  Decisioni e rischi", "Decisioni, rischi e glossario"),
+        ("cleanup", "🧹  Da riordinare", "File da riordinare"),
         ("graph", "🕸  Grafo", "Grafo delle note"),
         ("aichanges", "🤖  Modifiche dell'AI", "Modifiche dell'AI"),
         ("features", "🧭  Funzioni", "Le funzioni del buddy"),
@@ -59,6 +60,10 @@ public partial class ProjectWindow : Window
         ("registry", "📒  Registro", "Registro: cosa ci si è detti"),
         ("commitments", "✅  Impegni", "Impegni"),
         ("decisions", "⚖  Decisioni", "Decisioni"),
+        ("pending", "❓  Da decidere", "Decisioni in sospeso"),
+        ("risks", "⚠  Rischi", "Rischi"),
+        ("notdoing", "🚫  Non facciamo", "Non facciamo"),
+        ("health", "🚦  Stato del progetto", "Stato del progetto"),
         ("glossary", "📖  Glossario", "Glossario"),
     ];
 
@@ -116,12 +121,9 @@ public partial class ProjectWindow : Window
         _settings = settings.Value;
         ShowWorkMode();
         _usage = usage;
-        Mascot.Source = mascot;
-
-        // Pixel art stays crisp without smoothing; the vector logo (drawn larger) needs it to scale down cleanly.
-        Avalonia.Media.RenderOptions.SetBitmapInterpolationMode(Mascot, mascot is Avalonia.Media.Imaging.RenderTargetBitmap
-            ? Avalonia.Media.Imaging.BitmapInterpolationMode.HighQuality : Avalonia.Media.Imaging.BitmapInterpolationMode.None);
-        Mascot.IsVisible = mascot is not null;
+        _buddyMascot = mascot;
+        _buddyIcon = Icon;
+        ApplyProjectIcon(); // the project's own image when it has one, else the buddy
         // A context menu, like the pet's: a MenuFlyout on this button did not open on the user's desktop (X11).
         _projectMenu = new ContextMenu { Placement = PlacementMode.BottomEdgeAlignedLeft, PlacementTarget = ProjectSwitcher };
         ProjectSwitcher.ContextMenu = _projectMenu;
@@ -233,9 +235,16 @@ public partial class ProjectWindow : Window
                 return;
             }
 
+            if (NotesList.SelectedItem is VaultFileView file)
+            {
+                ShowVaultFile(file);
+                return;
+            }
+
             OnNoteSelectionChanged();
         };
         SetUpHistory();
+        SetUpExplorer();
         ManualDocsList.SelectionChanged += (_, _) =>
         {
             if (!_refillingManualDocs)
@@ -316,6 +325,7 @@ public partial class ProjectWindow : Window
         _board = ProjectBoard.Load(_vault, _settings.TaskIdPattern);
         var selectedNote = (NotesList.SelectedItem as NoteView)?.Note.RelativePath;
         _notes = _board.Notes.Select(n => new NoteView(n, _settings.ProjectPath)).ToList();
+        ScanVaultFiles();
         _graph = NoteGraph.Build(_board.Notes, _settings.TaskIdPattern);
         ApplyGraph();
         Render();
@@ -534,6 +544,7 @@ public partial class ProjectWindow : Window
                                     || n.Note.Content.Contains(filter, StringComparison.CurrentCultureIgnoreCase)).ToList();
             _shownNotes = notes;
             _notesFiltered = filter.Length > 0;
+            _notesFilter = filter;
             BuildNotesList(NotesList.SelectedItem as NoteView);
         }
 
@@ -546,6 +557,7 @@ public partial class ProjectWindow : Window
         {
             "board" when open > 0 => open.ToString(CultureInfo.InvariantCulture),
             "notes" => _notes.Count.ToString(CultureInfo.InvariantCulture),
+            "cleanup" when StaleFiles() is { Count: > 0 } stale => stale.Count.ToString(CultureInfo.InvariantCulture),
             "manualtests" when _manualDocs.Count > 0 => $"{_manualDocs.Count(d => d.IsComplete)}/{_manualDocs.Count}",
             "webtests" when ScriptsList.ItemCount > 0 => ScriptsList.ItemCount.ToString(CultureInfo.InvariantCulture),
             _ when TabsOf(key) is { } tabs => tabs.Select(t => Badge(t.Key)).FirstOrDefault(b => b.Length > 0) ?? "",

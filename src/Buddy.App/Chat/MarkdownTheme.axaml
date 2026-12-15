@@ -46,8 +46,10 @@
     <Style Selector=".message ctxt|CTextBlock.Paragraph">
         <Setter Property="Margin" Value="0,3,0,6" />
     </Style>
+    <!-- Inline code in the manner of Notion: a coral ink on a warm grey wash, so it reads apart from the text
+         without a box (see below why it has none). -->
     <Style Selector="ctxt|CCode:not(.x)">
-        <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+        <Setter Property="Foreground" Value="{DynamicResource InlineCodeInk}" />
         <!-- See-through: the viewer paints inline code over the selection, an opaque background would hide it. -->
         <Setter Property="Background" Value="{DynamicResource InlineCodeBack}" />
         <Setter Property="MonospaceFontFamily" Value="{StaticResource MonoFont}" />

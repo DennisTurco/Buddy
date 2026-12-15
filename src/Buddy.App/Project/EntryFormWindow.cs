@@ -158,6 +158,8 @@ public sealed class EntryFormWindow : Window
                     form.Children.Add(picks);
                 }
 
+                Add(form, "Task padre", _parent);
+                form.Children.Add(_parentHint);
                 Add(more, "Dove", _where);
                 Add(more, "Assegnato da", _assignedBy);
                 Add(more, "Tipo", _type);
@@ -288,6 +290,73 @@ public sealed class EntryFormWindow : Window
             Fill(existing);
             // A field of "Altri campi" already filled in: shown, not hidden behind the fold.
             _more.IsExpanded = more.Children.OfType<TextBox>().Any(b => !string.IsNullOrWhiteSpace(b.Text) && b != _id);
+        }
+    }
+
+    /// <summary>
+    /// "Task padre": typed text filters the open tasks by ID and title (every word, in any order); empty means none.
+    /// </summary>
+    private readonly AutoCompleteBox _parent = new()
+    {
+        Margin = new Thickness(0, 4),
+        MinimumPrefixLength = 0,
+        MaxDropDownHeight = 280,
+        FilterMode = AutoCompleteFilterMode.Custom,
+        ItemFilter = (search, item) => item is ParentChoice choice && ParentChoice.Matches(choice, search),
+        Watermark = "Cerca per ID o titolo · vuoto = task a sé",
+    };
+
+    private readonly TextBlock _parentHint = new() { Classes = { "hint" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+
+    private IReadOnlyList<ParentChoice> _choices = [];
+
+    /// <summary>The parent the item had when the form was filled in, picked once the choices are known.</summary>
+    private string _parentId = "";
+
+    /// <summary>The caller gave the choices: until then the item keeps the parent it had.</summary>
+    private bool _choicesSet;
+
+    /// <summary>
+    /// The open tasks this one can be a subtask of ([parte:: ID]): one level only, so tasks that are subtasks
+    /// themselves are not offered (the caller leaves them out, with the item itself).
+    /// </summary>
+    public IReadOnlyList<ParentChoice> ParentChoices
+    {
+        init
+        {
+            var choices = value.ToList();
+            // A parent no longer open (closed, renamed) stays shown, so saving does not drop it silently.
+            if (_parentId.Length > 0 && !choices.Any(c => string.Equals(c.Id, _parentId, StringComparison.OrdinalIgnoreCase)))
+            {
+                choices.Add(new ParentChoice(_parentId, "non è sulla bacheca"));
+            }
+
+            _choices = choices;
+            _parent.ItemsSource = choices;
+            _choicesSet = true;
+            _parent.Text = choices.FirstOrDefault(c => string.Equals(c.Id, _parentId, StringComparison.OrdinalIgnoreCase))?.ToString() ?? "";
+            // Focused with nothing typed: the whole list, to pick from without knowing what to search.
+            _parent.GotFocus += (_, _) =>
+            {
+                if (string.IsNullOrWhiteSpace(_parent.Text) && _parent.IsEnabled)
+                {
+                    _parent.IsDropDownOpen = true;
+                }
+            };
+        }
+    }
+
+    /// <summary>The task has subtasks of its own: it cannot become one (subtasks go one level deep).</summary>
+    public bool HasSubtasks
+    {
+        init
+        {
+            if (value && _parentId.Length == 0)
+            {
+                _parent.IsEnabled = false;
+                _parentHint.Text = "Ha già dei sottotask: non può diventare a sua volta un sottotask.";
+                _parentHint.IsVisible = true;
+            }
         }
     }
 
@@ -529,6 +598,7 @@ public sealed class EntryFormWindow : Window
         _estimate.Text = entry.Estimate;
         _type.Text = entry.Type;
         _goal.Text = entry.Goal;
+        _parentId = entry.Parent;
         _context.Text = entry.Context;
         _where.Text = entry.Where;
         _doneWhen.Text = entry.DoneWhen;
@@ -573,6 +643,7 @@ public sealed class EntryFormWindow : Window
         Estimate = Text(_estimate),
         Type = Text(_type),
         Goal = Text(_goal),
+        Parent = _kind == "todo" && _choicesSet ? PickedParent() ?? _parentId : _parentId,
         Context = _context.Text?.Trim() ?? "",
         Where = Text(_where),
         DoneWhen = _doneWhen.Text ?? "",
@@ -593,6 +664,13 @@ public sealed class EntryFormWindow : Window
             _error.Text = "Scrivi un titolo.";
             _error.IsVisible = true;
             _title.Focus();
+            return;
+        }
+
+        if (_kind == "todo" && _choicesSet && PickedParent() is null)
+        {
+            ShowError("«Task padre»: scegli un task dall'elenco, oppure svuota il campo.");
+            _parent.Focus();
             return;
         }
 
@@ -617,6 +695,41 @@ public sealed class EntryFormWindow : Window
     {
         form.Children.Add(new TextBlock { Text = label, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 8, 0, 0) });
         form.Children.Add(control);
+    }
+
+    /// <summary>A task offered in "Task padre": its ID and title; <see cref="None"/> for no parent.</summary>
+    /// <summary>
+    /// The parent as written in the field: "" when empty, the ID of the chosen task (picked from the list, or its ID
+    /// typed as is), null when the text names no open task.
+    /// </summary>
+    internal string? PickedParent()
+    {
+        var text = _parent.Text?.Trim() ?? "";
+        if (text.Length == 0)
+        {
+            return "";
+        }
+
+        if (_parent.SelectedItem is ParentChoice picked && picked.ToString() == text)
+        {
+            return picked.Id;
+        }
+
+        return _choices.FirstOrDefault(c => c.ToString() == text || string.Equals(c.Id, text, StringComparison.OrdinalIgnoreCase))?.Id;
+    }
+
+    internal AutoCompleteBox ParentBox => _parent;
+
+    /// <summary>A task offered in "Task padre": its ID and title, shown and searched as "T-004 · Titolo".</summary>
+    public sealed record ParentChoice(string Id, string Title)
+    {
+        public override string ToString() => $"{Id} · {Title}";
+
+        /// <summary>Every word typed is in the ID or the title, in any order, ignoring case.</summary>
+        public static bool Matches(ParentChoice choice, string? search) =>
+            (search ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(w => w != "·")
+                .All(w => choice.ToString().Contains(w, StringComparison.CurrentCultureIgnoreCase));
     }
 
     private static StackPanel Pair(Control first, Control second)

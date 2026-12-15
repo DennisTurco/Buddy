@@ -35,6 +35,11 @@ public partial class ProjectWindow
         var create = new MenuItem { Header = "＋ Nuovo progetto…" };
         create.Click += (_, _) => PresetRequested?.Invoke(null);
         _projectMenu.Items.Add(create);
+        _projectMenu.Items.Add(new Separator());
+        foreach (var item in ProjectIconItems())
+        {
+            _projectMenu.Items.Add(item);
+        }
     }
 
     // ---- Collapsible side bar and notes list ------------------------------------------------------------------

@@ -108,6 +108,26 @@ public sealed partial class Conversation
                 Instant(call.Input, "Non trovo quella conversazione (🕘 per l'elenco).");
             }
         });
+        // Deciding and risks: Claude reasons with what the project knows; its proposals become buttons (quiet commands).
+        Commands.Add(new("/decidi", "ti aiuto a decidere: opzioni, criteri pesati, cosa non sappiamo, costo del rimandare, raccomandazione", "la scelta"),
+            call => StrategyAskAsync(call, decide: true));
+        Commands.Add(new("/premortem", "immagina che sia fallito: perché, i segnali precoci e le mitigazioni (diventano rischi)", "decisione, obiettivo o progetto"),
+            call => StrategyAskAsync(call, decide: false));
+        Commands.Add(new("/escalation", "bozza del messaggio per chi può sbloccare un problema: impatto, opzioni, cosa serve (non lo manda)", "il problema"),
+            call => StrategyPromptAsync(call, "Scrivi il problema: `/escalation il fornitore non consegna l'API e il rilascio slitta`.",
+                today => _commands.EscalationPrompt(call.Rest, today)));
+        Commands.Add(new("/retro-gestione", "retrospettiva di gestione del trimestre: esiti delle decisioni, rischi, deleghe, i tuoi schemi e un'abitudine da allenare"),
+            call => StrategyPromptAsync(call, null, today => _commands.ManagementRetroPrompt(today)));
+        Commands.Add(new("/punto", "il punto della settimana: stato, rischi, decisioni, deleghe, carico e le 3 priorità della prossima settimana"),
+            call => Done(() => WeeklyReviewPost(call.Input)));
+        Commands.Add(new("/non-facciamo", "aggiunge una cosa alla lista dei no", "cosa | perché", Hidden: true, Quiet: true),
+            call => Done(() => Instant(call.Input, _commands.AddNotDoing(call.Rest, DateOnly.FromDateTime(_clock.GetLocalNow().DateTime)))));
+        Commands.Add(new("/rischio", "registra un rischio", "titolo | probabilità | impatto | segnale | mitigazione", Hidden: true, Quiet: true),
+            call => Done(() => Instant(call.Input, _commands.AddRisk(call.Rest, DateOnly.FromDateTime(_clock.GetLocalNow().DateTime)))));
+        Commands.Add(new("/decisione", "registra una decisione", "cosa | perché | cosa ti aspetti | AAAA-MM-GG", Hidden: true, Quiet: true),
+            call => Done(() => Instant(call.Input, _commands.AddDecision(call.Rest, DateOnly.FromDateTime(_clock.GetLocalNow().DateTime)))));
+        Commands.Add(new("/da-decidere", "aggiunge una decisione in sospeso", "domanda | chi | AAAA-MM-GG | cosa costa non decidere", Hidden: true, Quiet: true),
+            call => Done(() => Instant(call.Input, _commands.AddPendingDecision(call.Rest, DateOnly.FromDateTime(_clock.GetLocalNow().DateTime)))));
         Commands.Add(new("/appunto", "aggiunge una riga a To-do Appunti (anche Shift+🎤)", "testo"),
             call => Done(() => Instant(call.Input, _commands.AddQuickNote(call.Rest))));
         Commands.Add(new("/sentita", "segna che oggi hai sentito una persona (pagina Persone)", "nome"),
@@ -235,6 +255,49 @@ public sealed partial class Conversation
     /// "/chiedi cosa ci siamo detti con Domenico sui test in PROD?": Claude answers from the registry, the calls and the
     /// people's cards picked for the question, with its sources (it can open the notes for the details).
     /// </summary>
+    /// <summary>"/decidi …" and "/premortem …": Claude, with the project's risks, open choices and decisions.</summary>
+    private async Task StrategyAskAsync(CommandCall call, bool decide)
+    {
+        if (call.Rest.Trim().Length == 0)
+        {
+            Instant(call.Input, decide
+                ? "Scrivi la scelta: `/decidi rifacciamo il login o correggiamo quello che c'è?`."
+                : "Scrivi su cosa: `/premortem rilascio della nuova sincronizzazione a febbraio`.");
+            return;
+        }
+
+        var today = DateOnly.FromDateTime(_clock.GetLocalNow().DateTime);
+        Mode = ChatMode.Claude;
+        await AskClaudeAsync(call.Input, attachment: null,
+            promptOverride: decide ? _commands.DecidePrompt(call.Rest, today) : _commands.PremortemPrompt(call.Rest, today));
+    }
+
+    /// <summary>A strategy command that is a prompt for Claude ("/escalation …", "/retro-gestione").</summary>
+    /// <param name="usage">Said instead when the command needs text and has none; null: it needs none.</param>
+    private async Task StrategyPromptAsync(CommandCall call, string? usage, Func<DateOnly, string> prompt)
+    {
+        if (usage is not null && call.Rest.Trim().Length == 0)
+        {
+            Instant(call.Input, usage);
+            return;
+        }
+
+        Mode = ChatMode.Claude;
+        await AskClaudeAsync(call.Input, attachment: null, promptOverride: prompt(DateOnly.FromDateTime(_clock.GetLocalNow().DateTime)));
+    }
+
+    /// <summary>"/punto": the ritual's message; the reply (the three priorities) is saved, undoable.</summary>
+    private void WeeklyReviewPost(string input)
+    {
+        var today = DateOnly.FromDateTime(_clock.GetLocalNow().DateTime);
+        Add(new ChatEntry(Speaker.User, input));
+        PostMentor(_commands.WeeklyReviewText(today), reply =>
+        {
+            PostMentor(_commands.SavePriorities(reply, today));
+            return Task.CompletedTask;
+        });
+    }
+
     private async Task AskSaidAsync(CommandCall call)
     {
         if (call.Rest.Trim().Length == 0)

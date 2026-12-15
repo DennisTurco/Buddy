@@ -95,6 +95,12 @@ public partial class ProjectWindow
         var active = new[] { "todo", "attesa", "corso", "controllare", "valutare" }.SelectMany(shown).ToList();
         Group("🎯 Oggi", "corso", active.Where(c => c.IsPlanned).Select(c => Task(c, c.Column.Key == "corso" || c.Item.InProgress ? "in corso" : c.Item.Field("stima") ?? "")).ToList(), "view:board");
 
+        // The project's health: the coloured line, then the management groups (risks, choices, colleagues, workload).
+        var openCards = new[] { "todo", "attesa", "corso", "controllare", "valutare" }.SelectMany(shown).ToList();
+        _health = HealthSignals(today, openCards, shown("corso").Count + shown("todo").Count(c => c.Item.InProgress));
+        RenderHealthLine(today);
+        groups.AddRange(HealthGroups());
+
         Group("🔍 Da controllare: aspettano te", "controllare",
             shown("controllare").Select(c => Task(c, c.Item.Date is { } d ? "dal " + Day(d) : "")).ToList(), "view:board");
 
@@ -354,6 +360,10 @@ public partial class ProjectWindow
         {
             var id = NextTaskId();
             await AddTaskAsync(Recurrence.NewTask(closed, id, today), id, $"{id}: ricreato da {closed.Id ?? closed.Title}");
+        }
+        else if (key.StartsWith("risk:", StringComparison.Ordinal))
+        {
+            await RegisterRiskFromSignalAsync(key["risk:".Length..]);
         }
         else if (key.StartsWith("heard:", StringComparison.Ordinal))
         {

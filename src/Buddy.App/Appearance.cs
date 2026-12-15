@@ -48,8 +48,13 @@ internal static class Appearance
 
         // Inline code: the same look as a see-through ink, because the markdown viewer paints it over the selection
         // highlight; an opaque background hid the selected `code` while copying.
-        window.Resources["InlineCodeBack"] = new SolidColorBrush(SeeThrough(ink, 0.16));
-        window.Resources["InlineCodeBackSoft"] = new SolidColorBrush(SeeThrough(ink, 0.08));
+        // In the manner of Notion: a warm grey wash and a coral ink (lighter on a dark paper, where the light one
+        // would be too dark to read).
+        var darkPaper = Luminance(paper) < 0.5;
+        var warmGrey = Color.FromRgb(135, 131, 120);
+        window.Resources["InlineCodeBack"] = new SolidColorBrush(SeeThrough(warmGrey, darkPaper ? 0.26 : 0.15));
+        window.Resources["InlineCodeBackSoft"] = new SolidColorBrush(SeeThrough(warmGrey, darkPaper ? 0.16 : 0.09));
+        window.Resources["InlineCodeInk"] = new SolidColorBrush(Color.Parse(darkPaper ? "#FF7B72" : "#EB5757"));
         window.Resources["Divider"] = new SolidColorBrush(SeeThrough(ink, 0.12));
         // The selected card: a ring in the accent and a soft glow of it around.
         window.Resources["SelectionRing"] = new BoxShadows(new BoxShadow { Spread = 1.5, Color = accent },

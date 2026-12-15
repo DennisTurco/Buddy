@@ -124,6 +124,46 @@ public class CardPanelTests
     }
 
     [AvaloniaTest]
+    public async Task A_closed_task_is_reopened_in_progress_and_shows_its_parent()
+    {
+        var root = Directory.CreateTempSubdirectory("buddy-board-reopen-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(root, "To-Do.md"), "---\nprossimo_id: T-003\n---\n# To-Do\n\n## Task\n\n- [ ] T-001 · 2026-12-01 · Login [priorita:: P2]\n");
+            File.WriteAllText(Path.Combine(root, "To-Do Fatti.md"), "# To-Do Fatti\n\n## Voci\n\n- [x] T-002 · 2026-12-02 · Pagina · PR #3 · costo: 2% [parte:: T-001]\n");
+            var settings = new BuddySettings { ProjectPath = root };
+            using var vault = new VaultIndex(Options.Create(settings));
+            var window = new ProjectWindow(vault, Options.Create(settings)) { Width = 1300, Height = 800 };
+            window.Show();
+            window.ShowView("board");
+            await Settle();
+
+            var closed = window.Cards.Single(c => c.Id == "T-002");
+            Assert.That(closed.Chips.Any(c => c.Text == "↑ parte di T-001"), Is.True, "a closed card says its parent too");
+            Assert.That(window.Cards.Single(c => c.Id == "T-001").Chips.Any(c => c.Text == "☑ 1/1 sottotask"), Is.True);
+            Assert.That(Flow.StateActions("fatti").Single().Command, Is.EqualTo("corso"));
+
+            await window.MoveCardAsync(closed, "corso");
+            await Settle();
+            Assert.That(File.ReadAllText(Path.Combine(root, "To-Do.md")), Does.Contain("- [ ] T-002 · ▶ 2026-12-02 · Pagina · PR #3 [parte:: T-001]"));
+            Assert.That(File.ReadAllText(Path.Combine(root, "To-Do Fatti.md")), Does.Not.Contain("T-002"));
+            Assert.That(window.Cards.Single(c => c.Id == "T-002").Column.Key, Is.EqualTo("corso"));
+            Assert.That(await window.UndoMoveAsync(), Is.True, "Annulla puts it back in Fatti");
+            Assert.That(File.ReadAllText(Path.Combine(root, "To-Do Fatti.md")), Does.Contain("- [x] T-002"));
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(root, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    [AvaloniaTest]
     public async Task Blocked_tasks_duplicates_and_an_appunto_made_a_task_by_dragging_it()
     {
         var root = Directory.CreateTempSubdirectory("buddy-board-more-").FullName;
@@ -190,6 +230,28 @@ public class CardPanelTests
             {
             }
         }
+    }
+
+    [AvaloniaTest]
+    public void The_parent_task_is_found_by_text_and_kept_when_editing()
+    {
+        EntryFormWindow.ParentChoice[] open = [new("T-004", "Login con SSO"), new("NUSR-2862", "[AccDataRet] Ausonia")];
+
+        // Words in any order, ID or title, ignoring case.
+        Assert.That(open.Where(c => EntryFormWindow.ParentChoice.Matches(c, "sso login")).Select(c => c.Id), Is.EqualTo(new[] { "T-004" }));
+        Assert.That(open.Where(c => EntryFormWindow.ParentChoice.Matches(c, "2862")).Select(c => c.Id), Is.EqualTo(new[] { "NUSR-2862" }));
+        Assert.That(open.Count(c => EntryFormWindow.ParentChoice.Matches(c, "")), Is.EqualTo(2), "nothing typed: the whole list");
+
+        var form = new EntryFormWindow("todo", "T-010", [], new NewEntry { Id = "T-009", Title = "Pagina", Parent = "T-004" }) { ParentChoices = open };
+        Assert.That(form.ParentBox.Text, Is.EqualTo("T-004 · Login con SSO"));
+        Assert.That(form.Entry.Parent, Is.EqualTo("T-004"));
+
+        form.ParentBox.Text = "nusr-2862";
+        Assert.That(form.Entry.Parent, Is.EqualTo("NUSR-2862"), "an ID typed as it is counts");
+        form.ParentBox.Text = "";
+        Assert.That(form.Entry.Parent, Is.Empty, "empty: a task of its own");
+        form.ParentBox.Text = "qualcosa che non c'è";
+        Assert.That(form.PickedParent(), Is.Null, "names no open task: Salva says so");
     }
 
     [AvaloniaTest]

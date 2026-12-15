@@ -55,31 +55,36 @@
         </DataTemplate>
         <DataTemplate x:Key="CardTemplate" x:DataType="p:CardView">
             <Border Classes="card" Classes.closed="{Binding IsClosed}" Classes.selected="{Binding IsSelected}" Classes.marked="{Binding IsMarked}"
-                    Classes.waiting="{Binding IsWaiting}" BorderBrush="{Binding Accent}" PointerReleased="OnCardPointerReleased">
+                    Classes.waiting="{Binding IsWaiting}" PointerReleased="OnCardPointerReleased">
                 <StackPanel>
                     <!-- A ⏸ task inside Da fare: a band says it is on hold. -->
                     <Border Classes="waitband" IsVisible="{Binding IsWaiting}" Background="{Binding Accent}">
                         <chat:IconLabel Label="{Binding WaitingBanner}" IconSize="11" Spacing="4" TextElement.FontSize="{x:Static app:TextSize.Small}"
                                         TextElement.FontWeight="SemiBold" TextElement.Foreground="#1F2A44" />
                     </Border>
-                    <!-- ID on the left, the date it was written on the right: the card's quiet first line. -->
+                    <!-- The card's quiet first line. Laid out in this order, so the narrowest column still shows the whole
+                         ID: the ID, the date on the right, the tracker link (its name gives way to the icon alone), and the
+                         quiet line (P2 · 6h · tipo) in what is left. All in the muted ink: the column's colour stays in its head. -->
                     <DockPanel>
+                        <TextBlock DockPanel.Dock="Left" Text="{Binding Id}" IsVisible="{Binding HasId}" Classes="muted" VerticalAlignment="Center"
+                                   FontFamily="{StaticResource MonoFont}" FontWeight="SemiBold" FontSize="{x:Static app:TextSize.Caption}" />
                         <TextBlock DockPanel.Dock="Right" Text="{Binding DateText}" Classes="muted" FontSize="{x:Static app:TextSize.Caption}"
                                    VerticalAlignment="Center" Margin="8,0,0,0" ToolTip.Tip="{Binding DateTip}" />
                         <!-- Imported from a tracker: straight to the card there (Jira, GitHub, Azure), without opening the panel. -->
                         <Button DockPanel.Dock="Right" Classes="sourcelink" IsVisible="{Binding HasSourceLink}" Click="OnCardSourceClick"
                                 ToolTip.Tip="{Binding SourceTip}" Cursor="Hand" Padding="5,0" MinHeight="0" Margin="6,0,0,0"
                                 Background="Transparent" BorderThickness="0" VerticalAlignment="Center">
-                            <StackPanel Orientation="Horizontal" Spacing="3">
-                                <chat:LineIcon Data="{StaticResource IconExternal}" Size="11" Foreground="{DynamicResource LinkInk}" />
-                                <TextBlock Text="{Binding SourceName}" FontSize="{x:Static app:TextSize.Caption}" Foreground="{DynamicResource LinkInk}" />
-                            </StackPanel>
+                            <DockPanel>
+                                <chat:LineIcon DockPanel.Dock="Left" Data="{StaticResource IconExternal}" Size="11" Foreground="{DynamicResource LinkInk}" Margin="0,0,3,0" />
+                                <TextBlock Text="{Binding SourceName}" FontSize="{x:Static app:TextSize.Caption}" Foreground="{DynamicResource LinkInk}"
+                                           TextTrimming="None" ClipToBounds="True" />
+                            </DockPanel>
                         </Button>
-                        <TextBlock Text="{Binding Id}" Classes="id" Foreground="{Binding Accent}" IsVisible="{Binding HasId}"
-                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding HeadMeta}" Classes="muted" FontSize="{x:Static app:TextSize.Caption}" TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center" ToolTip.Tip="{Binding Meta}" />
                     </DockPanel>
                     <!-- Long titles and notes are cut: the whole text is in the tooltip. -->
-                    <TextBlock Classes="title" Text="{Binding Title}" TextWrapping="Wrap" MaxLines="4" TextTrimming="CharacterEllipsis"
+                    <TextBlock Classes="title" Text="{Binding Title}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"
                                FontWeight="Medium" LineHeight="18" Margin="0,4,0,0" ToolTip.Tip="{Binding Title}" ToolTip.ShowDelay="600"
                                IsVisible="{Binding IsNotRenaming}" DoubleTapped="OnCardTitleDoubleTapped" />
                     <!-- Double click on the title: renamed here, Enter to keep, Esc to leave it. -->
@@ -96,10 +101,13 @@
                             </ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
+                            <!-- A dot of the tag's colour and its name in the muted ink, as in the filter bar: tags
+                                 read apart from the state chips below. -->
                             <DataTemplate x:DataType="p:TagOption">
-                                <Border Classes="tag" Background="{Binding Tint}">
-                                    <TextBlock Text="{Binding Name}" Foreground="{Binding Brush}" />
-                                </Border>
+                                <StackPanel Classes="tag" Orientation="Horizontal" Spacing="5">
+                                    <Ellipse Width="7" Height="7" Fill="{Binding Brush}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding Name}" Classes="muted" />
+                                </StackPanel>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
@@ -206,8 +214,9 @@
         <Style Selector="Border.card">
             <Setter Property="Background" Value="{DynamicResource Surface}" />
             <Setter Property="CornerRadius" Value="10" />
-            <Setter Property="BorderThickness" Value="3,0,0,0" />
-            <Setter Property="Padding" Value="11,9" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Hairline}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="12,10" />
             <Setter Property="BoxShadow" Value="{DynamicResource Elevation1}" />
             <Setter Property="Margin" Value="0,0,0,8" />
             <Setter Property="Cursor" Value="Hand" />
@@ -222,10 +231,13 @@
         <Style Selector="Border.card:pointerover">
             <Setter Property="Background" Value="{DynamicResource Surface}" />
         </Style>
+        <!-- The selected card: its own edge in the accent, drawn inside the card, so the scrolling lane never clips it
+             (a ring or glow outside the card would be cut at the lane's sides). -->
         <Style Selector="Border.card.selected">
             <Setter Property="Background" Value="{DynamicResource Selected}" />
-            <Setter Property="BoxShadow" Value="{DynamicResource SelectionRing}" />
-        </Style>
+            <Setter Property="BorderBrush" Value="{DynamicResource ClaudeAccent}" />
+            <Setter Property="BorderThickness" Value="1.5" />
+            <Setter Property="Padding" Value="11.5,9.5" />        </Style>
         <!-- Calendario: a day, today ringed, the one under a dragged entry lit. -->
         <Style Selector="Border.calday">
             <Setter Property="Background" Value="{DynamicResource Surface}" />
@@ -254,8 +266,9 @@
         </Style>
         <Style Selector="Border.card.marked">
             <Setter Property="Background" Value="{DynamicResource Selected}" />
-            <Setter Property="BoxShadow" Value="{DynamicResource SelectionRing}" />
-        </Style>
+            <Setter Property="BorderBrush" Value="{DynamicResource ClaudeAccent}" />
+            <Setter Property="BorderThickness" Value="1.5" />
+            <Setter Property="Padding" Value="11.5,9.5" />        </Style>
         <Style Selector="Border.card.waiting">
             <Setter Property="Opacity" Value="0.82" />
         </Style>
@@ -530,14 +543,23 @@
             <Setter Property="RenderTransform" Value="translateY(-2px)" />
             <Setter Property="BoxShadow" Value="{DynamicResource Elevation2}" />
         </Style>
-        <!-- Selected and under the pointer: it keeps its ring. -->
+        <!-- Selected and under the pointer: it stays flat, with its accent edge. -->
         <Style Selector="Border.card.selected:pointerover">
-            <Setter Property="BoxShadow" Value="{DynamicResource SelectionRing}" />
+            <Setter Property="BoxShadow" Value="{DynamicResource Elevation1}" />
+            <Setter Property="RenderTransform" Value="translateY(0px)" />
+        </Style>
+        <!-- The card being dragged: what stays behind is a faded outline in the accent, flat on the lane. -->
+        <Style Selector="Border.card.dragging">
+            <Setter Property="Opacity" Value="0.45" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ClaudeAccent}" />
+            <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
+            <Setter Property="RenderTransform" Value="scale(0.97)" />
         </Style>
 
         <!-- Where a dragged card would land: the column (or Chiudi / Rifiuta) tinted with the accent. -->
+        <!-- A column is a lane sunk a step under the paper, so the raised cards stand out on light and dark alike. -->
         <Style Selector="Border.column">
-            <Setter Property="Background" Value="{DynamicResource Hover}" />
+            <Setter Property="Background" Value="{DynamicResource Canvas}" />
             <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="BorderThickness" Value="2" />
             <Setter Property="Transitions">
@@ -632,6 +654,12 @@
             <Setter Property="Padding" Value="6,0" />
             <Setter Property="Margin" Value="0,0,4,3" />
             <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="StackPanel.tag">
+            <Setter Property="Margin" Value="0,0,10,2" />
+        </Style>
+        <Style Selector="StackPanel.tag TextBlock">
+            <Setter Property="FontSize" Value="{x:Static app:TextSize.Caption}" />
         </Style>
         <Style Selector="Border.tag TextBlock">
             <Setter Property="FontSize" Value="{x:Static app:TextSize.Caption}" />
@@ -980,6 +1008,35 @@
                                                 ToolTip.Tip="Sceglie 3 task per oggi (quelli in corso, poi le scadenze più vicine e le P1): li vedi con «🎯 oggi» sulla Bacheca" />
                                         <chat:IconLabel Classes="section" Label="⚡ Da guardare oggi" />
                                     </DockPanel>
+                                    <!-- The project's health: green, yellow or red, why, and the last weeks. -->
+                                    <Border x:Name="HealthCallout" Background="{DynamicResource Hover}" CornerRadius="10" Padding="12,8" Margin="0,2,0,8">
+                                        <DockPanel>
+                                            <WrapPanel DockPanel.Dock="Bottom" Margin="22,8,0,0">
+                                                <WrapPanel.Styles>
+                                                    <Style Selector="Button">
+                                                        <Setter Property="Margin" Value="0,0,6,4" />
+                                                    </Style>
+                                                </WrapPanel.Styles>
+                                                <Button Classes="small" Click="OnHealthPageClick" ToolTip.Tip="Lo stato in grafici: settimana per settimana, carico, matrice dei rischi, esiti delle decisioni, impegni dei colleghi">
+                                                    <chat:IconLabel Label="🚦 Grafici" />
+                                                </Button>
+                                                <Button Classes="small" Click="OnWeeklyReviewClick" ToolTip.Tip="Il rito del venerdì: stato, rischi, decisioni, deleghe e carico, poi le 3 priorità della prossima settimana">
+                                                    <chat:IconLabel Label="📅 Punto della settimana" />
+                                                </Button>
+                                                <Button Classes="small" Click="OnStatusReportClick"
+                                                        ToolTip.Tip="Il report per chi segue il progetto: stato e andamento, cosa è fatto, i rischi principali, le decisioni che servono, dove serve aiuto, i prossimi passi (Word o markdown)">
+                                                    <chat:IconLabel Label="📄 Report di stato" />
+                                                </Button>
+                                            </WrapPanel>
+                                            <Ellipse x:Name="HealthDot" DockPanel.Dock="Left" Width="12" Height="12" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock x:Name="HealthLine" TextWrapping="Wrap" FontWeight="SemiBold" />
+                                                <TextBlock x:Name="HealthTrend" Classes="muted" FontSize="{x:Static app:TextSize.Small}" TextWrapping="Wrap" IsVisible="False" />
+                                                <TextBlock x:Name="HealthPriorities" FontSize="{x:Static app:TextSize.Small}" TextWrapping="Wrap" IsVisible="False" Margin="0,2,0,0"
+                                                           ToolTip.Tip="Le 3 priorità scelte nel punto della settimana (Priorità.md)" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Border>
                                     <!-- The day in one line, as a soft callout above the groups. -->
                                     <Border x:Name="MorningCallout" Background="{DynamicResource Selected}" CornerRadius="10" Padding="12,8" Margin="0,2,0,12"
                                             IsVisible="{Binding #MorningLine.IsVisible}">
@@ -1147,10 +1204,12 @@
                             ToolTip.Tip="Tiene il filtro scritto sopra come una chip, da riapplicare con un clic. Nel filtro: #tag, p1, @persona e testo">
                         <chat:IconLabel Label="⛃ Salva filtro" />
                     </Button>
-                    <ItemsControl x:Name="TagBar">
+                    <!-- One line however many tags: the rest scrolls sideways instead of pushing the board down. -->
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                    <ItemsControl x:Name="TagBar" Margin="0,0,8,0">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
-                                <WrapPanel />
+                                <StackPanel Orientation="Horizontal" />
                             </ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
@@ -1164,6 +1223,7 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    </ScrollViewer>
                 </DockPanel>
                 <!-- Shown while a task is dragged: drop it here to close or refuse it (/chiudi, /rifiuta with Claude). -->
                 <Grid x:Name="CloseZones" DockPanel.Dock="Bottom" ColumnDefinitions="*,*" Margin="0,10,10,0" IsVisible="False">
@@ -1192,7 +1252,7 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="p:ColumnView">
-                            <Border Classes="column" Classes.empty="{Binding IsEmpty}" Classes.overlimit="{Binding IsOverLimit}" CornerRadius="14" Padding="8" Margin="0,0,12,0"
+                            <Border Classes="column" Classes.empty="{Binding IsEmpty}" Classes.overlimit="{Binding IsOverLimit}" CornerRadius="14" Padding="6,8" Margin="0,0,12,0"
                                     DragDrop.AllowDrop="True">
                                 <Panel>
                                 <!-- An empty column is a narrow strip (count, ＋, title down the side): the others get its room.
@@ -1252,8 +1312,10 @@
                                     </ItemsControl>
                                     <TextBlock DockPanel.Dock="Top" Text="{Binding EmptyText}" IsVisible="{Binding IsEmpty}"
                                                Classes="muted" FontStyle="Italic" Margin="4,4" TextWrapping="Wrap" />
+                                    <!-- Room all around the cards, inside the scroller: the ring and glow of the selected card are not
+                                         clipped at the lane's edges, and the scroll bar never sits on the cards. -->
                                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                        <ItemsControl ItemsSource="{Binding Cards}" ItemTemplate="{StaticResource CardTemplate}" />
+                                        <ItemsControl ItemsSource="{Binding Cards}" ItemTemplate="{StaticResource CardTemplate}" Margin="4,4,10,8" />
                                     </ScrollViewer>
                                 </DockPanel>
                                 </Panel>
@@ -1345,8 +1407,8 @@
                                 <TextBlock x:Name="DoneSummary" Classes="muted" FontSize="{x:Static app:TextSize.Body}" />
                             </StackPanel>
                             <Panel>
-                                <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-                                    <ItemsControl x:Name="DoneList" ItemTemplate="{StaticResource CardTemplate}" />
+                                <ScrollViewer HorizontalScrollBarVisibility="Disabled" Margin="-4,-4,0,0">
+                                    <ItemsControl x:Name="DoneList" ItemTemplate="{StaticResource CardTemplate}" Margin="4,4,12,8" />
                                 </ScrollViewer>
                                 <!-- Nothing yet: an icon and a line in the middle of the panel instead of a blank space. -->
                                 <StackPanel IsVisible="{Binding !#DoneList.ItemCount}" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -1367,8 +1429,8 @@
                                 <TextBlock x:Name="RejectedSummary" Classes="muted" FontSize="{x:Static app:TextSize.Body}" />
                             </StackPanel>
                             <Panel>
-                                <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-                                    <ItemsControl x:Name="RejectedList" ItemTemplate="{StaticResource CardTemplate}" />
+                                <ScrollViewer HorizontalScrollBarVisibility="Disabled" Margin="-4,-4,0,0">
+                                    <ItemsControl x:Name="RejectedList" ItemTemplate="{StaticResource CardTemplate}" Margin="4,4,12,8" />
                                 </ScrollViewer>
                                 <!-- Nothing yet: an icon and a line in the middle of the panel instead of a blank space. -->
                                 <StackPanel IsVisible="{Binding !#RejectedList.ItemCount}" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -1584,20 +1646,37 @@
                 <!-- The list can be hidden (◧ next to the title, Ctrl+Shift+B) to read the note on the whole width. -->
                 <Grid x:Name="NotesView" ColumnDefinitions="250,14,*" IsVisible="False">
                     <Border x:Name="NotesListPanel" Classes="panel" Padding="4">
-                        <!-- Notes by folder: each folder a heading that folds and unfolds its notes (remembered). -->
+                        <!-- The vault like a code editor's explorer: every folder (empty ones too) and every file, notes
+                             and not; folders fold and unfold (remembered), other files open with their own program. -->
                         <ListBox x:Name="NotesList" Background="Transparent">
+                            <ListBox.Styles>
+                                <Style Selector="ListBoxItem">
+                                    <Setter Property="Padding" Value="4,2" />
+                                    <Setter Property="MinHeight" Value="0" />
+                                </Style>
+                            </ListBox.Styles>
                             <ListBox.DataTemplates>
                                 <DataTemplate x:DataType="p:NoteView">
-                                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" Margin="2,1" ToolTip.Tip="{Binding Note.RelativePath}" />
+                                    <DockPanel Margin="{Binding Indent}" ToolTip.Tip="{Binding Note.RelativePath}">
+                                        <chat:LineIcon DockPanel.Dock="Left" Data="{StaticResource IconFile}" Size="14" Margin="14,0,6,0" VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                    </DockPanel>
+                                </DataTemplate>
+                                <DataTemplate x:DataType="p:VaultFileView">
+                                    <DockPanel Margin="{Binding Indent}" ToolTip.Tip="{Binding Tip}">
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Kind}" Classes="muted" FontSize="{x:Static app:TextSize.Caption}" VerticalAlignment="Center" Margin="6,0,2,0" />
+                                        <chat:LineIcon DockPanel.Dock="Left" Data="{StaticResource IconAttach}" Size="14" Margin="14,0,6,0" VerticalAlignment="Center" Opacity="0.7" />
+                                        <TextBlock Text="{Binding Name}" Classes="muted" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                    </DockPanel>
                                 </DataTemplate>
                                 <DataTemplate x:DataType="p:NoteFolderHeader">
-                                    <DockPanel Margin="0,4,0,0" Cursor="Hand" ToolTip.Tip="Click per comprimere o espandere la cartella">
+                                    <DockPanel Margin="{Binding Indent}" Cursor="Hand" ToolTip.Tip="{Binding Tip}">
                                         <Border DockPanel.Dock="Right" CornerRadius="9" Padding="6,0" Background="{DynamicResource Paper}" VerticalAlignment="Center">
                                             <TextBlock Text="{Binding Count}" FontSize="{x:Static app:TextSize.Caption}" FontWeight="SemiBold" Classes="muted" />
                                         </Border>
                                         <TextBlock DockPanel.Dock="Left" Text="{Binding Chevron}" Classes="muted" FontSize="{x:Static app:TextSize.Small}" Width="14" VerticalAlignment="Center" />
-                                        <TextBlock Text="{Binding Title}" Classes="muted" FontSize="{x:Static app:TextSize.Small}" FontWeight="SemiBold" VerticalAlignment="Center"
-                                                   TextTrimming="CharacterEllipsis" />
+                                        <chat:LineIcon DockPanel.Dock="Left" Data="{StaticResource IconFolder}" Size="14" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                     </DockPanel>
                                 </DataTemplate>
                             </ListBox.DataTemplates>
@@ -1892,18 +1971,19 @@
         <!-- ============ Detail panel ============ -->
         <Border x:Name="Detail" Grid.Column="2" Width="400" IsVisible="False" Background="{DynamicResource InputBack}"
                 BorderBrush="{DynamicResource Hairline}" BorderThickness="1,0,0,0">
-            <DockPanel Margin="20,16,20,16" x:DataType="p:CardView">
-                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+            <DockPanel Margin="20,16,8,16" x:DataType="p:CardView">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,16,10">
                     <Button DockPanel.Dock="Right" Classes="link" FontSize="{x:Static app:TextSize.Heading}" Click="OnCloseDetailClick" ToolTip.Tip="Chiudi (Esc)">
                         <chat:IconLabel Label="✕" />
                     </Button>
                     <Border CornerRadius="9" Padding="9,2" Background="{Binding Accent}" HorizontalAlignment="Left">
-                        <TextBlock Text="{Binding ColumnLabel}" FontSize="{x:Static app:TextSize.Small}" FontWeight="SemiBold" Foreground="#1F1C2C" />
+                        <chat:IconLabel Label="{Binding ColumnLabel}" IconSize="12" Spacing="5" TextElement.FontSize="{x:Static app:TextSize.Small}"
+                                        TextElement.FontWeight="SemiBold" TextElement.Foreground="#1F1C2C" />
                     </Border>
                 </DockPanel>
 
                 <!-- Edit mode -->
-                <DockPanel x:Name="DetailEdit" IsVisible="False">
+                <DockPanel x:Name="DetailEdit" IsVisible="False" Margin="0,0,16,0">
                     <TextBlock DockPanel.Dock="Top" Text="Testo della voce nella nota (markdown)" Classes="muted" FontSize="{x:Static app:TextSize.Small}" Margin="0,0,0,6" />
                     <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="6" Margin="0,10,0,0">
                         <Button Classes="small" Content="Salva" Click="OnSaveCardClick" ToolTip.Tip="Ctrl+Invio" />
@@ -1914,8 +1994,9 @@
                 </DockPanel>
 
                 <!-- Read mode -->
+                <!-- The panel's text keeps clear of the scroll bar (it sits in the margin on the right). -->
                 <ScrollViewer x:Name="DetailRead" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel>
+                    <StackPanel Margin="0,0,16,0">
                         <DockPanel>
                             <TextBlock DockPanel.Dock="Right" Text="{Binding DateText}" Classes="muted" FontSize="{x:Static app:TextSize.Body}" VerticalAlignment="Center" />
                             <TextBlock Text="{Binding Id}" IsVisible="{Binding HasId}" Classes="id" FontSize="{x:Static app:TextSize.Base}" Foreground="{Binding Accent}" />
@@ -1954,7 +2035,10 @@
                             </Button>
                             <Button x:Name="CardTimerButton" Classes="small" Click="OnCardTimerClick" Margin="0,0,6,6"
                                     ToolTip.Tip="Misura il tempo sul task: quando lo fermi si somma a [tempo:: …] nella voce, accanto alla stima" />
-                            <Button x:Name="CardSubtaskButton" Classes="small" Click="OnCardSubtaskClick" Margin="0,0,6,6"
+                            <Button x:Name="CardParentButton" Classes="small" Click="OnCardParentClick" Margin="0,0,6,6"
+                                    ToolTip.Tip="Scrive [parte:: ID] nella voce: è un sottotask di quel task. Vale anche per un task già chiuso">
+                                <chat:IconLabel Label="↑ Padre…" />
+                            </Button>                            <Button x:Name="CardSubtaskButton" Classes="small" Click="OnCardSubtaskClick" Margin="0,0,6,6"
                                     ToolTip.Tip="Un task che è una parte di questo ([parte:: ID]): la card conta quanti ne hai chiusi, e non si chiude finché ne resta uno aperto">
                                 <chat:IconLabel Label="＋ Sottotask" />
                             </Button>
@@ -2045,7 +2129,10 @@
                                     <DataTemplate x:DataType="core:TimelineEvent">
                                         <DockPanel Margin="0,1">
                                             <TextBlock DockPanel.Dock="Left" Width="52" Text="{Binding Date, StringFormat='{}{0:d MMM}', ConverterCulture={x:Static p:Cultures.Italian}}" Classes="muted" FontSize="{x:Static app:TextSize.Small}" />
-                                            <TextBlock DockPanel.Dock="Left" Width="22" Text="{Binding Icon}" FontSize="{x:Static app:TextSize.Body}" />
+                                            <Border DockPanel.Dock="Left" Width="22">
+                                                <chat:IconLabel Label="{Binding Icon}" IconSize="13" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                                                TextElement.Foreground="{DynamicResource Muted}" />
+                                            </Border>
                                             <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="{x:Static app:TextSize.Body}" />
                                         </DockPanel>
                                     </DataTemplate>

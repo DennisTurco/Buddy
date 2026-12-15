@@ -347,6 +347,12 @@ public static class Memory
             Add("Decisioni dell'azienda (note comuni a più progetti)", Decisions.Parse(shared.Content, "(?!)").Take(8).Select(d => d.Raw));
         }
 
+        if (Content(NotDoing.Note) is { } nos)
+        {
+            Add("Cose che abbiamo deciso di NON fare (non riproporle senza un fatto nuovo)", NotDoing.Parse(nos).Take(10)
+                .Select(n => $"- {n.What}" + (n.Why is null ? "" : $" — {n.Why}")));
+        }
+
         if (Content(ContextNote) is { } context)
         {
             Add("Contesto del progetto", Items(context, Section).Take(12));

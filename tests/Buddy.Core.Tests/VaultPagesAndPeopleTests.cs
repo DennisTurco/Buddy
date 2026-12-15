@@ -113,6 +113,38 @@ public class VaultPagesAndPeopleTests
     }
 
     [Test]
+    public void A_decision_says_what_it_should_bring_and_later_how_it_went()
+    {
+        Directory.CreateDirectory(Vault);
+        var path = Path.Combine(Vault, "Decisioni.md");
+        var line = Decisions.Format(new DateOnly(2026, 11, 6), "Cache sul catalogo", "le pagine sono lente", "NUSR-2367", new DateOnly(2027, 1, 10),
+            "pagine sotto 1 s [p95]\nsenza errori");
+        File.WriteAllText(path, "# Decisioni\n\n## Voci\n\n" + line + "\n- 2026-10-19 · Altro — Perché: x [atteso:: meno ticket]\n");
+        Assert.That(line, Does.EndWith("· NUSR-2367 [rivedere:: 2027-01-10] [atteso:: pagine sotto 1 s (p95) senza errori]"));
+
+        var decisions = Decisions.Parse(File.ReadAllText(path), Pattern);
+        var d = decisions[0];
+        Assert.That((d.What, d.Why, d.TaskId, d.Expected, d.Outcome), Is.EqualTo(("Cache sul catalogo", "le pagine sono lente", "NUSR-2367", "pagine sotto 1 s (p95) senza errori", (DecisionOutcome?)null)));
+        Assert.That(d.AwaitsOutcome(new DateOnly(2027, 1, 9)), Is.False);
+        Assert.That(d.AwaitsOutcome(new DateOnly(2027, 1, 10)), Is.True, "its review day came");
+        // Without a review day, an expectation is asked about after a month.
+        Assert.That((decisions[1].Expected, decisions[1].AwaitsOutcome(new DateOnly(2026, 11, 17)), decisions[1].AwaitsOutcome(new DateOnly(2026, 11, 18))),
+            Is.EqualTo(("meno ticket", false, true)));
+
+        // ⚖ Com'è andata: the verdict and what happened, the review day gone, the rest kept.
+        var outcome = new DecisionOutcome(new DateOnly(2027, 1, 12), "in parte", "veloce, ma la cache [stale] confonde gli utenti");
+        VaultWriter.ReplaceBlock(path, d.Raw, Decisions.WithOutcome(d, outcome, null, d.Expected));
+        var after = Decisions.Parse(File.ReadAllText(path), Pattern)[0];
+        Assert.That((after.What, after.Why, after.TaskId, after.Review, after.Expected), Is.EqualTo(("Cache sul catalogo", "le pagine sono lente", "NUSR-2367", (DateOnly?)null, d.Expected)));
+        Assert.That(after.Outcome, Is.EqualTo(new DecisionOutcome(new DateOnly(2027, 1, 12), "in parte", "veloce, ma la cache (stale) confonde gli utenti")));
+        Assert.That(after.AwaitsOutcome(new DateOnly(2027, 6, 1)), Is.False);
+        Assert.That(Decisions.Tally([after, decisions[1]]), Is.EqualTo(new[] { ("giusta", 0), ("in parte", 1), ("sbagliata", 0) }));
+
+        // An outcome written by hand without a known verdict is kept as text.
+        Assert.That(Decisions.ParseOutcome("tutto ok"), Is.EqualTo(new DecisionOutcome(null, "", "tutto ok")));
+    }
+
+    [Test]
     public void Glossary_terms_keep_their_meaning_and_links()
     {
         var terms = Glossary.Parse("""

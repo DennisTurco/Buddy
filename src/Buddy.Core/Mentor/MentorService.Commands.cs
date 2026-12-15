@@ -112,6 +112,7 @@ public sealed partial class MentorService
                 return Task.CompletedTask;
             });
         RegisterMemoryCommands();
+        RegisterStrategyCommands();
         Add("/mentore", "i comandi del mentore; «pausa 5» lo zittisce per 5 giorni, «riprendi» lo riaccende; «funzioni»: cosa usi; «backup»: copia il diario", call =>
         {
             if (Is(call, "funzioni") || Is(call, "backup"))

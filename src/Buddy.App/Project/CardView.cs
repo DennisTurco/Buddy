@@ -128,17 +128,6 @@ public sealed class CardView : INotifyPropertyChanged
                 chips.Insert(0, new Chip("🔓 " + string.Join(", ", item.After) + " chiuso", ChipKind.Good));
             }
 
-            if (item.Id is { } parent && board.Children?.TryGetValue(parent, out var children) == true)
-            {
-                Subtasks = children;
-                chips.Insert(0, new Chip($"☑ {children.Done}/{children.Total} sottotask", children.Done == children.Total ? ChipKind.Good : ChipKind.Plain));
-            }
-
-            if (item.Parent is { } of)
-            {
-                chips.Add(new Chip("↑ parte di " + of, ChipKind.Plain));
-            }
-
             if (item.Id is { } planned && board.Planned.Contains(planned))
             {
                 IsPlanned = true;
@@ -152,14 +141,29 @@ public sealed class CardView : INotifyPropertyChanged
             }
         }
 
+        // Parent and subtasks, said on open and closed cards alike: the archive keeps the grouping visible.
+        if (board is not null && item.Id is { } parent && board.Children?.TryGetValue(parent, out var children) == true)
+        {
+            Subtasks = children;
+            chips.Insert(0, new Chip($"☑ {children.Done}/{children.Total} sottotask", children.Done == children.Total ? ChipKind.Good : ChipKind.Plain));
+        }
+
+        if (item.Parent is { } of)
+        {
+            chips.Add(new Chip("↑ parte di " + of, ChipKind.Plain));
+        }
+
+        var hasWorked = false;
         if (item.Worked is { } worked && TimerStarted is null)
         {
+            // Time worked against the estimate: a chip of its own, so the estimate leaves the quiet line.
+            hasWorked = true;
             var estimate = item.Field("stima", "estimate");
-            chips.RemoveAll(c => estimate is not null && c.Text == $"⏱ {estimate}");
             chips.Add(new Chip(Buddy.Core.Vault.WorkTimer.Label(worked, estimate),
                 Buddy.Core.Vault.WorkTimer.Over(worked, estimate) ? ChipKind.Warm : ChipKind.Plain));
         }
 
+        Meta = MetaOf(item, hasWorked);
         Chips = chips;
         WaitingBanner = item.IsDue(today) ? "🔓 Non aspetta più" : "⏸ In attesa";
         Priority = item.Field("priorita", "priority") is { } p && Regex.Match(p, @"\d") is { Success: true } m ? int.Parse(m.Value, CultureInfo.InvariantCulture) : 9;
@@ -257,6 +261,36 @@ public sealed class CardView : INotifyPropertyChanged
 
     public bool HasChips => Chips.Count > 0;
 
+    /// <summary>"P2 · 6h · Startup": priority (but P1, a chip), estimate and type, in the muted ink next to the ID.</summary>
+    public string Meta { get; }
+
+    /// <summary>The quiet line after the ID: " · P2 · 6h", or the meta alone for an item without an ID.</summary>
+    public string HeadMeta => Meta.Length == 0 ? "" : HasId ? "  ·  " + Meta : Meta;
+
+    private static bool IsTopPriority(string? priority) => priority is not null && priority.Contains('1');
+
+    /// <param name="timed">The time worked is shown as a chip with the estimate in it: the estimate is not repeated.</param>
+    private static string MetaOf(BoardItem item, bool timed)
+    {
+        var parts = new List<string>();
+        if (item.Field("priorita", "priority") is { Length: > 0 } priority && !IsTopPriority(priority))
+        {
+            parts.Add(priority.Trim());
+        }
+
+        if (!timed && item.Field("stima", "estimate") is { Length: > 0 } estimate)
+        {
+            parts.Add(estimate.Trim());
+        }
+
+        if (item.Field("tipo", "type") is { Length: > 0 } type)
+        {
+            parts.Add(type.Trim());
+        }
+
+        return string.Join("  ·  ", parts);
+    }
+
     /// <summary>1 for P1 … 9 when there is no priority: the board sorts "Da fare" by it.</summary>
     public int Priority { get; }
 
@@ -334,16 +368,18 @@ public sealed class CardView : INotifyPropertyChanged
     private static List<Chip> BuildChips(BoardItem item, DateOnly today, string columnKey)
     {
         var chips = new List<Chip>();
-        if (item.Field("priorita", "priority") is { } priority)
+        // Only P1 stands out as a chip; P2 and P3, the usual case, go on the card's quiet line (see Meta).
+        if (IsTopPriority(item.Field("priorita", "priority")) && item.Field("priorita", "priority") is { } priority)
         {
-            chips.Add(new Chip(priority, priority.Contains('1') ? ChipKind.Hot : priority.Contains('2') ? ChipKind.Warm : ChipKind.Plain));
+            chips.Add(new Chip(priority, ChipKind.Hot));
         }
 
         if (item.Due is { } due)
         {
-            // A passed review date of an idea (Da valutare) is a nudge, amber; red stays for real deadlines.
+            // A passed review date of an idea (Da valutare) is counted once in the column's head: the card stays
+            // quiet. Red stays for real deadlines.
             var late = item.IsDue(today) && !item.Done && !item.Rejected;
-            var kind = !late ? ChipKind.Plain : columnKey == "valutare" ? ChipKind.Warm : ChipKind.Hot;
+            var kind = !late || columnKey == "valutare" ? ChipKind.Plain : ChipKind.Hot;
             chips.Add(new Chip($"{(late ? "⏰" : "📅")} {item.DueLabel} {due.ToString("d MMM", Culture)}", kind));
         }
 
@@ -364,26 +400,18 @@ public sealed class CardView : INotifyPropertyChanged
             chips.Add(new Chip($"👤 {who}", item.Waiting ? ChipKind.Warm : ChipKind.Plain));
         }
 
-        if (item.Field("stima", "estimate") is { } estimate)
-        {
-            chips.Add(new Chip($"⏱ {estimate}", ChipKind.Plain));
-        }
-
         if (item.Field("consiglio") is { } advice)
         {
-            // 🟢 / 🟡 / 🔴 as written by /valuta: said in words, coloured by the chip.
-            chips.Add(advice.Trim() switch
+            // 🟢 / 🟡 / 🔴 as written by /valuta, possibly followed by a reason: said in words, coloured by the chip
+            // (the reason is in the detail panel).
+            var said = advice.Trim();
+            chips.Add(said switch
             {
-                "🟢" => new Chip("consiglio: sì", ChipKind.Good),
-                "🟡" => new Chip("consiglio: forse", ChipKind.Warm),
-                "🔴" => new Chip("consiglio: no", ChipKind.Hot),
-                var other => new Chip($"consiglio: {other}", ChipKind.Plain),
+                _ when said.StartsWith("🟢", StringComparison.Ordinal) => new Chip("consiglio: sì", ChipKind.Good),
+                _ when said.StartsWith("🟡", StringComparison.Ordinal) => new Chip("consiglio: forse", ChipKind.Warm),
+                _ when said.StartsWith("🔴", StringComparison.Ordinal) => new Chip("consiglio: no", ChipKind.Hot),
+                _ => new Chip($"consiglio: {said}", ChipKind.Plain),
             });
-        }
-
-        if (item.Field("tipo", "type") is { } type)
-        {
-            chips.Add(new Chip(type, ChipKind.Plain));
         }
 
         if (item.Rework > 0)

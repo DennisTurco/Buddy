@@ -107,6 +107,19 @@ public sealed partial class MentorService
                     {
                         Ask(retro, "retrospettiva");
                     }
+
+                    // The manager's side of the week: the ritual on the project, and once a quarter the management retro.
+                    var firstWeekOfQuarter = Now.Month % 3 == 1 && Now.Day <= 7;
+                    _conversation.PostMentor(firstWeekOfQuarter
+                            ? "E sul progetto: facciamo il punto della settimana? È anche il primo del trimestre, il momento della retro di gestione."
+                            : "E sul progetto: facciamo il punto della settimana (rischi, decisioni, deleghe e le 3 priorità)?",
+                        actions:
+                        [
+                            new Buddy.Core.Chat.ChatAction("📅 Punto della settimana", "/punto", "Stato, rischi, decisioni, deleghe, carico e le 3 priorità della prossima settimana"),
+                            .. firstWeekOfQuarter
+                                ? new[] { new Buddy.Core.Chat.ChatAction("🔍 Retro di gestione", "/retro-gestione", "Esiti delle decisioni, rischi e deleghe del trimestre: i tuoi schemi e un'abitudine da allenare") }
+                                : [],
+                        ]);
                     break;
 
                 case MentorEvent.Break:

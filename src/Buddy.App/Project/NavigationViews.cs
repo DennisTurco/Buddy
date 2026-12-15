@@ -64,12 +64,40 @@ public sealed record RailItem(string Key, string Icon, string Label, string Badg
     public Avalonia.Thickness Margin => new(0, StartsGroup ? 10 : 0, 0, 2);
 }
 
-/// <summary>A folder's heading in the notes list: click to fold or unfold its notes.</summary>
-/// <param name="Folder">The folder relative to the project ("" for the notes at the top).</param>
+/// <summary>How far in the explorer's tree a path sits: one step per folder above it.</summary>
+internal static class TreeIndent
+{
+    public static int Depth(string relativePath) => relativePath.Replace('\\', '/').Count(c => c == '/');
+
+    public static Avalonia.Thickness Of(int depth) => new(4 + depth * 14, 1, 2, 1);
+}
+
+/// <summary>A folder in the explorer: click to fold or unfold it (remembered). Empty folders are listed too.</summary>
+/// <param name="Folder">The folder relative to the project.</param>
+/// <param name="Count">The files inside it, subfolders included.</param>
 public sealed record NoteFolderHeader(string Folder, int Count, bool IsOpen)
 {
-    public string Title => Folder.Length == 0 ? "Progetto" : Folder.Replace('\\', '/').Replace("/", " / ");
+    public string Title => Path.GetFileName(Folder.TrimEnd('/', '\\'));
     public string Chevron => IsOpen ? "▾" : "▸";
+    public string Tip => Folder.Replace('\\', '/') + " · click per comprimere o espandere";
+    public Avalonia.Thickness Indent => TreeIndent.Of(TreeIndent.Depth(Folder));
+}
+
+/// <summary>A file of the vault that is not a note (an image, a PDF, a script…): shown and opened with its own program.</summary>
+public sealed record VaultFileView(string RelativePath, long Size, DateTime Modified)
+{
+    public string Name => Path.GetFileName(RelativePath);
+
+    public string Folder => Path.GetDirectoryName(RelativePath) ?? "";
+
+    /// <summary>"PNG", "PDF"…, or "file" without an extension.</summary>
+    public string Kind => Path.GetExtension(RelativePath).TrimStart('.').ToUpperInvariant() is { Length: > 0 } ext ? ext : "file";
+
+    public bool IsImage => Path.GetExtension(RelativePath).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".gif" or ".bmp" or ".webp" or ".svg";
+
+    public Avalonia.Thickness Indent => TreeIndent.Of(TreeIndent.Depth(RelativePath));
+
+    public string Tip => $"{RelativePath.Replace('\\', '/')} · doppio click per aprirlo";
 }
 
 /// <summary>A "Stato attuale" line: label and markdown value.</summary>
@@ -110,6 +138,8 @@ public sealed record NoteView(VaultNote Note, string? Root = null)
     public string Folder => Path.GetDirectoryName(Note.RelativePath) is { Length: > 0 } folder ? folder : "";
 
     public bool HasFolder => Folder.Length > 0;
+
+    public Avalonia.Thickness Indent => TreeIndent.Of(TreeIndent.Depth(Note.RelativePath));
 
     /// <summary>The note for the viewer: no front matter, Obsidian links turned into clickable ones.</summary>
     public string Markdown => NoteLinks.ToMarkdown(StripFrontMatter(Note.Content), FullFolder, Root);

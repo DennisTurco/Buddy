@@ -14,7 +14,7 @@ public static class PrivateNotes
     public static readonly IReadOnlyList<string> CommitRules =
     [
         Episodes.FileName, "Profilo.md", "Pillole.md", "Andamento.md", People.Note + ".md", People.PrivateNote + ".md", Said.FileName,
-        CallTranscripts.Folder + "/*", "Diario/*",
+        CallTranscripts.Folder + "/*", "Diario/*", "Risultati.md", "Colloqui/*",
     ];
 
     /// <summary>Folder names of the sync clients that copy files to a cloud others may reach (company tenants, shared drives).</summary>

@@ -453,6 +453,65 @@ public sealed class ScatterChart : ChartBase
     }
 }
 
+/// <summary>
+/// The open risks in a 3×3 grid: impact across, probability up; each cell coloured by how bad it is (green, yellow,
+/// red) and stronger the more risks sit in it, with their number.
+/// </summary>
+public sealed class RiskMatrixChart : ChartBase
+{
+    /// <summary>[probability 0-2, impact 0-2] → how many risks.</summary>
+    public required int[,] Cells { get; init; }
+
+    public RiskMatrixChart() => Height = 190;
+
+    private static readonly Color Green = Color.Parse("#7BC47F");
+    private static readonly Color Yellow = Color.Parse("#E0B05C");
+    private static readonly Color Red = Color.Parse("#E8857A");
+
+    public override void Render(DrawingContext context)
+    {
+        if (Bounds.Width <= 0)
+        {
+            return;
+        }
+
+        string[] probabilities = ["bassa", "media", "alta"];
+        string[] impacts = ["basso", "medio", "alto"];
+        var labels = probabilities.Select(p => Text(p, 10, Muted)).ToList();
+        var left = labels.Max(l => l.Width) + 8;
+        const double bottom = 34, gap = 4;
+        var cell = new Size((Bounds.Width - left - gap * 2) / 3, (Bounds.Height - bottom - gap * 2) / 3);
+        for (var p = 0; p < 3; p++)
+        {
+            var y = (2 - p) * (cell.Height + gap);
+            context.DrawText(labels[p], new Point(0, y + (cell.Height - labels[p].Height) / 2));
+            for (var i = 0; i < 3; i++)
+            {
+                var x = left + i * (cell.Width + gap);
+                var score = (p + 1) * (i + 1);
+                var color = score >= 6 ? Red : score >= 3 ? Yellow : Green;
+                var count = Cells[p, i];
+                var rect = new Rect(x, y, cell.Width, cell.Height);
+                context.DrawRectangle(new SolidColorBrush(color, count == 0 ? 0.14 : Math.Min(1, 0.45 + count * 0.18)), null, rect, 6, 6);
+                if (count > 0)
+                {
+                    var number = Text(count.ToString(Italian), 15, Brushes.White, bold: true);
+                    context.DrawText(number, new Point(x + (cell.Width - number.Width) / 2, y + (cell.Height - number.Height) / 2));
+                }
+            }
+        }
+
+        for (var i = 0; i < 3; i++)
+        {
+            var label = Text(impacts[i], 10, Muted);
+            context.DrawText(label, new Point(left + i * (cell.Width + gap) + (cell.Width - label.Width) / 2, 3 * (cell.Height + gap) + 2));
+        }
+
+        var axis = Text("probabilità ↑ · impatto →", 10, Muted);
+        context.DrawText(axis, new Point(left + (Bounds.Width - left - axis.Width) / 2, Bounds.Height - axis.Height));
+    }
+}
+
 /// <summary>The panels that hold the charts on a page: a title, an optional line under it, the chart and its legend.</summary>
 public static class ChartPanels
 {

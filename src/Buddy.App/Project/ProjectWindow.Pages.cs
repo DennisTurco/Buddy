@@ -15,7 +15,7 @@ namespace Buddy.App.Project;
 public partial class ProjectWindow
 {
     /// <summary>The built-in generic pages (also in <see cref="Views"/>).</summary>
-    private static readonly HashSet<string> GenericPages = ["goals", "company", "week", "flow", "costs", "decisions", "glossary", "people", "episodes", "profile", "calls", "registry", "commitments", "aichanges", "features"];
+    private static readonly HashSet<string> GenericPages = ["goals", "company", "week", "flow", "costs", "decisions", "pending", "risks", "notdoing", "health", "glossary", "cleanup", "people", "episodes", "profile", "calls", "registry", "commitments", "aichanges", "features"];
 
     private const string PagePrefix = "page:";
     private const string NewPageKey = "page:+";
@@ -58,6 +58,11 @@ public partial class ProjectWindow
                 "goals" => GoalsPage(filter),
                 "company" => CompanyPage(filter),
                 "decisions" => DecisionsPage(filter),
+                "pending" => PendingPage(filter),
+                "risks" => RisksPage(filter),
+                "notdoing" => NotDoingPage(filter),
+                "health" => HealthPage(filter),
+                "cleanup" => CleanupPage(filter),
                 "glossary" => GlossaryPage(filter),
                 "people" => PeoplePage(filter),
                 "episodes" => EpisodesPage(filter),
@@ -332,6 +337,33 @@ public partial class ProjectWindow
             case "decision:new":
                 await NewDecisionAsync();
                 break;
+            case "cleanup:all":
+                await DeleteAllStaleAsync();
+                break;
+            case "risk:new":
+                await NewRiskAsync();
+                break;
+            case "risk:premortem":
+                await PremortemAsync();
+                break;
+            case "pending:new":
+                await NewPendingAsync();
+                break;
+            case "notdoing:new":
+                await NewNotDoingAsync();
+                break;
+            case "health:ritual":
+                ChatCommandRequested?.Invoke("/punto");
+                break;
+            case "health:retro":
+                ChatCommandRequested?.Invoke("/retro-gestione");
+                break;
+            case "health:report":
+                await ExportStatusReportAsync();
+                break;
+            case "decide:ask":
+                await DecideAskAsync();
+                break;
             case "term:new":
                 await NewTermAsync();
                 break;
@@ -362,6 +394,15 @@ public partial class ProjectWindow
                 break;
             case "profile:new":
                 ChatCommandRequested?.Invoke("/resoconto");
+                break;
+            case "profile:results":
+                ChatCommandRequested?.Invoke("/risultati");
+                break;
+            case "profile:direction":
+                ChatCommandRequested?.Invoke("/direzione");
+                break;
+            case "profile:one-to-one":
+                ChatCommandRequested?.Invoke("/colloquio");
                 break;
             case "profile:file":
                 var reportFile = ProfileReports.PathFor(_settings);

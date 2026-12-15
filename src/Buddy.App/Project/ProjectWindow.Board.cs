@@ -92,12 +92,16 @@ public partial class ProjectWindow
         var data = new DataTransfer();
         data.Add(DataTransferItem.CreateText("buddy-card"));
         ShowCloseZones(_dragCard);
+        // The card left behind fades to an outline in the accent: where it comes from while it travels.
+        var dragged = (press.Source as Visual)?.GetSelfAndVisualAncestors().OfType<Border>().FirstOrDefault(b => b.Classes.Contains("card"));
+        dragged?.Classes.Add("dragging");
         try
         {
             await DragDrop.DoDragDropAsync(press, data, DragDropEffects.Move);
         }
         finally
         {
+            dragged?.Classes.Remove("dragging");
             HighlightDrop(null);
             CloseZones.IsVisible = false;
             _dragCard = null;
@@ -393,7 +397,7 @@ public partial class ProjectWindow
         var knownTags = Tags.Defaults.Select(d => d.Name).Concat(_board.Columns.SelectMany(c => c.Items).SelectMany(i => i.TagList));
         var form = new EntryFormWindow(to, nextId, knownTags, goals: GoalNames(), prefill: prefill)
         {
-            LocalAi = LocalAi, People = PeopleNames(), NoteTitles = NoteTitles(), Types = CardTypes(),
+            LocalAi = LocalAi, People = PeopleNames(), NoteTitles = NoteTitles(), Types = CardTypes(), ParentChoices = ParentChoices(),
         };
         if (await (ShowEntryForm?.Invoke(form) ?? form.ShowAndWaitAsync(this)) is not { } entry)
         {

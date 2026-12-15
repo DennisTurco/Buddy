@@ -29,6 +29,22 @@ public class BoardFlowTests
     }
 
     [Test]
+    public void A_closed_task_can_be_reopened_in_progress()
+    {
+        Assert.That(BoardMoves.Refusal("fatti", "corso"), Is.Null);
+        Assert.That(BoardMoves.Refusal("fatti", "todo"), Is.Not.Null, "only back to In corso");
+        Assert.That(BoardMoves.Refusal("rifiutati", "corso"), Is.Not.Null);
+
+        const string closed = "- [x] T-001 · 2026-10-15 · Login · PR #34 · costo: 3% · 🔁1 [tag:: feature] [parte:: T-000]\n  - Fatto quando: si entra";
+        var reopened = BoardMoves.SetState(BoardMoves.Reopened(closed), BoardMoves.Working, "T-001");
+        Assert.That(reopened, Is.EqualTo("- [ ] T-001 · ▶ 2026-10-15 · Login · PR #34 · 🔁1 [tag:: feature] [parte:: T-000]\n  - Fatto quando: si entra"));
+        var item = Parse(reopened);
+        Assert.That(item.InProgress && !item.Done, Is.True);
+
+        Assert.That(BoardMoves.Reopened("- [x] T-2 · Export · costo: — [tag:: bug]"), Is.EqualTo("- [ ] T-2 · Export [tag:: bug]"));
+    }
+
+    [Test]
     public void Dropping_on_the_archive_goes_through_the_skills()
     {
         Assert.That(BoardMoves.ClosingSkill("todo", "fatti"), Is.EqualTo("chiudi"));
@@ -60,6 +76,29 @@ public class BoardFlowTests
             + "  - Accordi: 2026-11-02 con Persona A — niente MFA\n"
             + "  - Fatto quando: si entra con l'account aziendale\n"
             + "  - Dove: `Auth.cs`"));
+    }
+
+    [Test]
+    public void The_parent_task_is_written_read_changed_and_removed_from_the_form()
+    {
+        var created = BoardEntries.Task(new NewEntry { Title = "Pagina login", Priority = "P2", Estimate = "1h", Parent = "T-4" }, "T-5", new DateOnly(2026, 12, 15));
+        Assert.That(created, Does.Contain("[parte:: T-4]"));
+
+        var item = Parse(created);
+        Assert.That(item.Parent, Is.EqualTo("T-4"));
+        var before = BoardEdits.ToEntry(item, "todo");
+        Assert.That(before.Parent, Is.EqualTo("T-4"));
+
+        var moved = Parse(BoardEdits.Apply(item, "todo", before, before with { Parent = "T-2" }));
+        Assert.That(moved.Parent, Is.EqualTo("T-2"));
+
+        var alone = BoardEdits.Apply(item, "todo", before, before with { Parent = "" });
+        Assert.That(alone, Does.Not.Contain("parte::"));
+
+        const string task = "- [ ] T-6 · 2026-12-01 · Logout [priorita:: P2]";
+        var plain = Parse(task);
+        var start = BoardEdits.ToEntry(plain, "todo");
+        Assert.That(BoardEdits.Apply(plain, "todo", start, start with { Parent = "T-4" }), Is.EqualTo(task + " [parte:: T-4]"));
     }
 
     [Test]

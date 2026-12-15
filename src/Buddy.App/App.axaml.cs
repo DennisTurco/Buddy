@@ -127,6 +127,8 @@ public partial class App : Application
         Buddy.Core.Vault.AiChanges.Folder = Path.Combine(SettingsStore.Folder, "ai-changes"); // "Modifiche dell'AI": what it wrote, to undo
         Buddy.Core.Vault.GoalHistory.Path = Path.Combine(SettingsStore.Folder, "goal-history.json"); // the company goals week by week
         Buddy.Core.Vault.CardActivity.Path = Path.Combine(SettingsStore.Folder, "card-activity.json"); // since when each open task is unchanged
+        Buddy.Core.Vault.StaleNotes.Path = Path.Combine(SettingsStore.Folder, "stale-notes.json"); // files kept: asked again in three months
+        Buddy.Core.Vault.HealthHistory.Path = Path.Combine(SettingsStore.Folder, "health-history.json"); // the project's colour week by week
         Buddy.Core.Vault.DataFile.Folder = SettingsStore.Folder; // timers, the day's plan, saved filters
         conversation.LogFolder = _logs.Folder;
         conversation.RestartRequested = () => Dispatcher.UIThread.Post(() => Restart());
@@ -517,6 +519,7 @@ public partial class App : Application
             services.GetRequiredService<Conversation>().SetWorkMode(mode);
             SaveWorkMode(services.GetRequiredService<IOptions<BuddySettings>>().Value);
         };
+        _project.ProjectIconChanged = () => SaveWorkMode(services.GetRequiredService<IOptions<BuddySettings>>().Value);
         _project.TranscriptSource = async (prompt, cancellationToken) =>
         {
             // A call can be an hour long: cleaning it means writing it all again, so it gets more time than the usual 5 minutes.

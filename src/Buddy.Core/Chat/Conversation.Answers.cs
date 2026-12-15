@@ -150,6 +150,14 @@ public sealed partial class Conversation
     /// </summary>
     private void ApplyQuickReplies(ChatEntry entry)
     {
+        // Risks, decisions and choices proposed by Claude (/decidi, /premortem): buttons, written only when clicked.
+        var (withoutProposals, proposals) = StrategyProposals.Extract(entry.Text);
+        if (proposals.Count > 0)
+        {
+            entry.Text = withoutProposals;
+            entry.Actions = [.. entry.Actions, .. proposals];
+        }
+
         var (text, replies) = QuickReplies.Extract(entry.Text);
         if (text == entry.Text)
         {

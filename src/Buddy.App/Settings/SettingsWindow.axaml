@@ -254,6 +254,9 @@
                                 <TextBlock Text="Da fare" VerticalAlignment="Center" Margin="8,0,0,0" />
                                 <NumericUpDown Value="{Binding LimitTodo}" Minimum="0" Maximum="200" Increment="1" FormatString="0" Width="110" />
                             </StackPanel>
+                            <TextBlock Text="Ore a settimana per questo progetto" Classes="hint" Margin="0,6,0,2"
+                                       ToolTip.Tip="Il tempo che puoi davvero dare al progetto: la Panoramica lo confronta con le stime dei task promessi nelle prossime 3 settimane (in corso, in scadenza, P1). Si salva con il progetto" />
+                            <NumericUpDown Value="{Binding WeeklyHours}" Minimum="1" Maximum="80" Increment="1" FormatString="0" Width="110" HorizontalAlignment="Left" />
                         </StackPanel>
 
                         <TextBlock Grid.Row="3" Text="Template del flusso" Classes="label"
@@ -365,6 +368,12 @@
                                            Text="Claude non può modificare il codice (Edit e Write negati sulle cartelle del codice; le note del vault restano scrivibili) e i comandi chiedono sempre il permesso. Ti guida invece: spiega il perché, propone i passi, dà indizi e rivede quello che scrivi. /lavora diventa /guidami." />
                             </StackPanel>
                         </Border>
+
+                        <TextBlock Text="Linee guida sull'approccio al lavoro" FontWeight="SemiBold" Margin="0,0,0,2" />
+                        <TextBlock Classes="hint" TextWrapping="Wrap"
+                                   Text="Principi che Claude segue nel codice, nelle revisioni e nel modo di lavorare, con parole tue. Per esempio: «Principi di Clean Code (Robert C. Martin): nomi che rivelano l'intento, funzioni piccole che fanno una cosa sola» o «The Clean Coder: dì di no quando una stima non è realistica, TDD». Vuoto = nessuna linea guida." />
+                        <TextBox Classes="multiline" Text="{Binding Claude.WorkGuidelines}" Height="110" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,0,0,16"
+                                 PlaceholderText="Principi di Clean Code (Robert C. Martin) …" />
 
                         <TextBlock Text="Comportamenti preferiti" FontWeight="SemiBold" Margin="0,0,0,2" />
                         <TextBlock Classes="hint" TextWrapping="Wrap"
@@ -628,13 +637,17 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
                             <TextBlock Text="Il tuo nome" Classes="label" />
                             <TextBox Grid.Column="1" Text="{Binding Mentor.UserName}" />
                             <TextBlock Grid.Row="1" Text="Personalità del buddy" Classes="label" />
                             <ComboBox Grid.Row="1" Grid.Column="1" x:Name="PersonalityCombo" Margin="0,4" HorizontalAlignment="Stretch"
                                       DisplayMemberBinding="{Binding Label}" />
+                            <TextBlock Grid.Row="3" Text="Il tuo responsabile" Classes="label" />
+                            <TextBox Grid.Row="3" Grid.Column="1" Margin="0,4,0,0" Text="{Binding Mentor.Manager}"
+                                     Watermark="Nome, come in Persone"
+                                     ToolTip.Tip="Con chi fai i colloqui 1:1: /colloquio li prepara su questa persona" />
                             <TextBlock Grid.Row="2" Text="Personalità personalizzata" Classes="label" VerticalAlignment="Top" />
                             <TextBox Classes="multiline" Grid.Row="2" Grid.Column="1" Text="{Binding Mentor.CustomPersonality}"
                                      TextWrapping="Wrap"  Height="44"

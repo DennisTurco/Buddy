@@ -19,7 +19,7 @@ public static partial class BoardEdits
     private static readonly string[] ReviewLabels = ["Cambiato", "File", "Come testare", "Commit"];
 
     /// <summary>Fields the form writes on the first line; any other field is kept.</summary>
-    private static readonly string[] FormFields = ["priorita", "priorità", "priority", "stima", "estimate", "tag", "tipo", "type", "fino", "obiettivo", "goal"];
+    private static readonly string[] FormFields = ["priorita", "priorità", "priority", "stima", "estimate", "tag", "tipo", "type", "fino", "obiettivo", "goal", BoardEntries.ParentField];
 
     private const string WaitingPrefix = "In attesa di:";
 
@@ -48,6 +48,7 @@ public static partial class BoardEdits
             Estimate = item.Field("stima", "estimate") ?? "",
             Type = item.Field("tipo", "type") ?? "",
             Goal = Goals.GoalOf(item) ?? "",
+            Parent = item.Parent ?? "",
             Context = Detail("Contesto"),
             Where = Detail("Dove"),
             DoneWhen = Detail("Fatto quando"),
@@ -190,6 +191,7 @@ public static partial class BoardEdits
         {
             yield return (["tipo", "type"], before.Type, after.Type);
             yield return ([Goals.CardField, "goal"], before.Goal, after.Goal);
+            yield return ([BoardEntries.ParentField], before.Parent, after.Parent);
             var waiting = columnKey is "todo" or "attesa" or "corso" ? after.Waiting : item.Waiting;
             var until = waiting && BoardEntries.Line(after.WaitingFor).Length == 0 && after.Until is { } day
                 ? day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
@@ -259,7 +261,8 @@ public static partial class BoardEdits
         line.Append(BoardEntries.TagField(entry.Tags));
         if (FormKind(columnKey) == "todo")
         {
-            line.Append(BoardEntries.Field("tipo", entry.Type)).Append(BoardEntries.Field(Goals.CardField, entry.Goal));
+            line.Append(BoardEntries.Field("tipo", entry.Type)).Append(BoardEntries.Field(Goals.CardField, entry.Goal))
+                .Append(BoardEntries.Field(BoardEntries.ParentField, entry.Parent));
             if (waiting && BoardEntries.Line(entry.WaitingFor).Length == 0 && entry.Until is { } until)
             {
                 line.Append(BoardEntries.Field("fino", until.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
@@ -269,7 +272,7 @@ public static partial class BoardEdits
         var written = FormKind(columnKey) switch
         {
             "appunti" => ["tag"],
-            "controllare" => FormFields.Where(f => f is not ("tipo" or "type" or "fino" or "obiettivo" or "goal")).ToArray(),
+            "controllare" => FormFields.Where(f => f is not ("tipo" or "type" or "fino" or "obiettivo" or "goal" or BoardEntries.ParentField)).ToArray(),
             _ => FormFields,
         };
         foreach (var (key, value) in item.Fields ?? new Dictionary<string, string>())

@@ -24,8 +24,9 @@
         <SolidColorBrush x:Key="PermissionBorder" Color="#E8B931" />
         <!-- Markdown: code background and links (replaced per window from the Appearance colours). -->
         <SolidColorBrush x:Key="CodeBack" Color="#EDEAF3" />
-        <SolidColorBrush x:Key="InlineCodeBack" Color="#29241F36" />
-        <SolidColorBrush x:Key="InlineCodeBackSoft" Color="#14241F36" />
+        <SolidColorBrush x:Key="InlineCodeBack" Color="#26878378" />
+        <SolidColorBrush x:Key="InlineCodeBackSoft" Color="#17878378" />
+        <SolidColorBrush x:Key="InlineCodeInk" Color="#EB5757" />
         <SolidColorBrush x:Key="LinkInk" Color="#6B4FC4" />
         <!-- Thin lines between the parts of a panel, edges of quiet buttons (the ink, see-through: any theme). -->
         <SolidColorBrush x:Key="Divider" Color="#1F241F36" />
@@ -127,6 +128,8 @@
         <StreamGeometry x:Key="IconInbox">M22 12h-6l-2 3h-4l-2 -3h-6 M5.5 5h13l3.5 7v6a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-6z</StreamGeometry>
         <StreamGeometry x:Key="IconWrench">M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8 -3.8a6 6 0 0 1 -7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1 -3 -3l6.9 -6.9a6 6 0 0 1 7.9 -7.9z</StreamGeometry>
         <StreamGeometry x:Key="IconCompass">M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z M16 8l-2 6l-6 2l2 -6z</StreamGeometry>
+        <StreamGeometry x:Key="IconMegaphone">M3 11v2a1 1 0 0 0 1 1h2l6 4v-12l-6 4h-2a1 1 0 0 0 -1 1z M16 9a4 4 0 0 1 0 6 M19 6a8 8 0 0 1 0 12</StreamGeometry>
+        <StreamGeometry x:Key="IconTraffic">M9 2h6a2 2 0 0 1 2 2v16a2 2 0 0 1 -2 2h-6a2 2 0 0 1 -2 -2v-16a2 2 0 0 1 2 -2z M10.5 6.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0z M10.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0z M10.5 17.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0z</StreamGeometry>
         <StreamGeometry x:Key="IconBan">M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z M5.6 5.6l12.8 12.8</StreamGeometry>
         <StreamGeometry x:Key="IconHelp">M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-0.6 0.3 -1 0.8 -1 1.5v0.5 M12 17v0.01</StreamGeometry>
         <StreamGeometry x:Key="IconCheckCircle">M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z M8 12l3 3l5 -6</StreamGeometry>

@@ -155,7 +155,8 @@ public sealed partial class MentorService
         var quarterEnd = new DateOnly(Now.Year, (Now.Month - 1) / 3 * 3 + 3, 1).AddMonths(1).AddDays(-1);
         var question = $"Scegliamo **2 o 3 obiettivi** per questo trimestre (fino al {quarterEnd:d MMMM}). Concreti e verificabili: "
                        + "per esempio «fare da solo con /guidami un task su due», «capire come funziona la nuova sincro fino a spiegarla al team», "
-                       + "«stimare con un errore sotto il 30%». Quali sono i tuoi?";
+                       + "«stimare con un errore sotto il 30%». Quali sono i tuoi?"
+                       + (ProfileSection("Direzione") is null ? "`n`n*Se non l'hai ancora fatto, `/direzione` fissa prima dove vuoi arrivare tra uno o due anni: gli obiettivi la seguono.*" : "");
         _conversation.PostMentor(question, answer => answer.Length == 0
             ? Task.CompletedTask
             : SaveWithClaudeAsync(MentorPrompts.SaveQuarterGoals(Settings, Today, quarterEnd, answer), "obiettivi del trimestre", [new(question, answer)]));

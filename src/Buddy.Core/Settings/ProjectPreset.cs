@@ -31,10 +31,18 @@ public sealed class ProjectPreset
     /// <summary>Strategy, execution or everything (<see cref="WorkModes"/>).</summary>
     public string WorkMode { get; set; } = WorkModes.All;
 
+    /// <summary>Hours a week given to this project (<see cref="BuddySettings.WeeklyHours"/>); 0 in presets saved before it existed.</summary>
+    public double WeeklyHours { get; set; }
+
+    /// <summary>The project's own image (<see cref="BuddySettings.ProjectIcon"/>); empty: the buddy.</summary>
+    public string ProjectIcon { get; set; } = "";
+
     public static ProjectPreset From(BuddySettings settings, string name) => new()
     {
         GuidedMode = settings.GuidedMode,
         WorkMode = settings.WorkMode,
+        WeeklyHours = settings.WeeklyHours,
+        ProjectIcon = settings.ProjectIcon,
         JiraProject = settings.JiraProject,
         AzureProject = settings.AzureProject,
         Name = name,
@@ -86,6 +94,8 @@ public sealed class ProjectPreset
         settings.AzureProject = AzureProject;
         settings.GuidedMode = GuidedMode;
         settings.WorkMode = WorkMode;
+        settings.WeeklyHours = WeeklyHours > 0 ? WeeklyHours : 30;
+        settings.ProjectIcon = ProjectIcon;
         settings.ActivePreset = Name;
     }
 

@@ -37,6 +37,9 @@ public partial class ProjectWindow
         [
             new PageButton("＋ Nuovo resoconto", "profile:new", "Il mentore rilegge diario, profilo ed episodi e ti dà un resoconto con i voti (anche /resoconto in chat)"),
             new PageButton("📄 Apri il file", "profile:file", $"{ProfileReports.FileName} così com'è scritto, con i resoconti precedenti"),
+            new PageButton("📒 Risultati", "profile:results", "Aggiorna il dossier di cosa hai ottenuto e con quale impatto, per valutazioni e colloqui (anche /risultati in chat)"),
+            new PageButton("🧭 Direzione", "profile:direction", "Dove vuoi arrivare tra uno o due anni (anche /direzione in chat)"),
+            new PageButton("🗣 Colloquio 1:1", "profile:one-to-one", "Prepara il colloquio con il tuo responsabile (anche /colloquio in chat)"),
         ];
 
         var header = new StringBuilder();

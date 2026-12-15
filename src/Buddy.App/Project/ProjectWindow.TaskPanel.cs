@@ -24,7 +24,15 @@ public partial class ProjectWindow
         card.IsSelected = true;
         ClosePageDetail();
         Detail.DataContext = card;
+        var opening = !Detail.IsVisible;
         Detail.IsVisible = true;
+        if (opening)
+        {
+            // The panel takes room from the board: once it has, the chosen card is scrolled back into view.
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(BoardColumns)
+                .OfType<Border>().FirstOrDefault(b => b.DataContext == card && b.Classes.Contains("card"))?.BringIntoView(),
+                Avalonia.Threading.DispatcherPriority.Background);
+        }
 
         var actions = card.Item.Raw.Length > 0 ? Flow.StateActions(card.Column.Key).ToList() : [];
         if (card.HasId)
@@ -76,6 +84,9 @@ public partial class ProjectWindow
         var task = card.Item.Id is not null && !card.IsClosed && card.Column.Key is not "appunti";
         CardAfterButton.IsVisible = task;
         CardSubtaskButton.IsVisible = task && card.Item.Parent is null;
+        // Open or closed: a task already in Fatti or Rifiutati can still be put under a parent.
+        CardParentButton.IsVisible = card.Item.Id is not null && card.Column.Key is not "appunti" && card.Item.Raw.Length > 0;
+        CardParentButton.Content = Buddy.App.Chat.Icons.Label(card.Item.Parent is { } parentOf ? $"↑ Parte di {parentOf}…" : "↑ Padre…");
         CardDuplicateButton.IsVisible = card.Item.Id is not null && card.Column.Key is not "appunti";
         CardTimerButton.IsVisible = task;
         CardTimerButton.Content = Buddy.App.Chat.Icons.Label(card.TimerStarted is { } started
@@ -512,6 +523,7 @@ public partial class ProjectWindow
             canWait: card.Column.Key is "todo" or "attesa" or "corso", goals: GoalNames())
         {
             LocalAi = LocalAi, People = PeopleNames(), NoteTitles = NoteTitles(), Types = CardTypes(), Deadline = card.Item.Deadline,
+            ParentChoices = ParentChoices(card.Id), HasSubtasks = HasSubtasks(card.Id),
         };
         if (await (ShowEntryForm?.Invoke(form) ?? form.ShowAndWaitAsync(this)) is not { } after)
         {

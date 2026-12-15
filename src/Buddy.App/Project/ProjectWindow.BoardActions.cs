@@ -165,7 +165,10 @@ public partial class ProjectWindow
         var nextId = NextTaskId();
         var knownTags = Tags.Defaults.Select(d => d.Name).Concat(_board.Columns.SelectMany(c => c.Items).SelectMany(i => i.TagList));
 
-        var form = new EntryFormWindow(column.Key, nextId, knownTags, goals: GoalNames()) { LocalAi = LocalAi, People = PeopleNames(), NoteTitles = NoteTitles(), Types = CardTypes() };
+        var form = new EntryFormWindow(column.Key, nextId, knownTags, goals: GoalNames())
+        {
+            LocalAi = LocalAi, People = PeopleNames(), NoteTitles = NoteTitles(), Types = CardTypes(), ParentChoices = ParentChoices(),
+        };
         if (await (ShowEntryForm?.Invoke(form) ?? form.ShowAndWaitAsync(this)) is not { } entry)
         {
             return;
@@ -190,6 +193,59 @@ public partial class ProjectWindow
             AfterEdit();
         }
     }
+
+    /// <summary>
+    /// The tasks offered as a parent ("Task padre", "↑ Padre…"): with an ID, not subtasks themselves (one level), and
+    /// not <paramref name="self"/>. The open ones first in board order, then the closed ones (a closed task can be
+    /// grouped under a closed parent too), said in the title.
+    /// </summary>
+    private IReadOnlyList<EntryFormWindow.ParentChoice> ParentChoices(string? self = null) =>
+        (_board?.Columns ?? []).Where(c => c.Key != "appunti").SelectMany(c => c.Items)
+            .Where(i => i.Id is { } id && i.Parent is null && !string.Equals(id, self, StringComparison.OrdinalIgnoreCase))
+            .DistinctBy(i => i.Id, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(i => i.Done || i.Rejected)
+            .Select(i => new EntryFormWindow.ParentChoice(i.Id!, i.Title.Replace("`", "") + (i.Rejected ? " (rifiutato)" : i.Done ? " (chiuso)" : "")))
+            .ToList();
+
+    /// <summary>
+    /// "↑ Padre…" in the side panel: picks (with a search) the task this one is a part of, or none; open or closed alike,
+    /// so a task already in Fatti can be grouped too. Written as [parte:: ID], undoable like every edit.
+    /// </summary>
+    private async void OnCardParentClick(object? sender, RoutedEventArgs e)
+    {
+        if (_selected is not { Id: { } id } card || card.Item.Raw.Length == 0)
+        {
+            return;
+        }
+
+        if (HasSubtasks(id) && card.Item.Parent is null)
+        {
+            await Settings.Dialogs.ShowMessageAsync(this, $"{id} ha già dei sottotask: non può diventare a sua volta un sottotask.");
+            return;
+        }
+
+        const string none = "-";
+        var choices = new List<Settings.Dialogs.Choice>();
+        if (card.Item.Parent is { } current)
+        {
+            choices.Add(new Settings.Dialogs.Choice("Nessuno: torna un task a sé", $"ora è parte di {current}", none));
+        }
+
+        choices.AddRange(ParentChoices(id).Select(c => new Settings.Dialogs.Choice(c.Id, c.Title, c.Id)));
+        var picked = await Settings.Dialogs.PickAsync(this, "Task padre", $"Di quale task {id} è una parte? Cerca per ID o titolo.", choices);
+        if (picked is null || string.Equals(picked, card.Item.Parent, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var parent = picked == none ? null : picked;
+        await ReplaceCardAsync(card, ItemFields.Set(card.Item.Raw, BoardEntries.ParentField, parent),
+            parent is null ? $"{id}: non è più un sottotask" : $"{id}: sottotask di {parent}");
+    }
+
+    /// <summary>Whether some task names <paramref name="id"/> as its parent ([parte:: id]).</summary>
+    private bool HasSubtasks(string? id) => id is not null && (_board?.Columns ?? []).SelectMany(c => c.Items)
+        .Any(i => string.Equals(i.Parent, id, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The next free task ID, from To-Do's counter and the IDs already used.</summary>
     private string NextTaskId()

@@ -237,7 +237,7 @@ public partial class ProjectWindow
     /// <summary>A card's own action the board runs: tick or untick a commitment.</summary>
     private async Task RunLocalCardActionAsync(string local)
     {
-        if (await RunFeatureActionAsync(local) || await MoveToSharedAsync(local) || await EditEntryAsync(local))
+        if (await RunFeatureActionAsync(local) || await MoveToSharedAsync(local) || await EditEntryAsync(local) || await RunRiskActionAsync(local) || await RunCleanupActionAsync(local) || await RunNotDoingActionAsync(local))
         {
             return;
         }
