@@ -14,8 +14,9 @@ namespace Buddy.App.Project;
 public delegate Task<(bool Ok, string Text)> IdeaSource(string prompt, bool useClaude, CancellationToken cancellationToken);
 
 /// <summary>
-/// "💡 Nuove idee": what the user would like to add to the project → a few ideas from Claude or the local model,
-/// written straight into To-do Appunti ("- data · 💡 idea"). They can be taken back, or sorted at once with /smista.
+/// "💡 Nuove idee": what the user would like to add to the project → a few ideas from Claude or the local model, each
+/// with a tick box; only the ticked ones are written into To-do Appunti ("- data · 💡 idea"). Once added they can be
+/// taken back, or sorted at once with /smista.
 /// </summary>
 public sealed class IdeasWindow : Window
 {
@@ -33,11 +34,15 @@ public sealed class IdeasWindow : Window
 
     private readonly ComboBox _count = new() { ItemsSource = new[] { 3, 5, 8 }, SelectedIndex = 1, MinWidth = 70 };
     private readonly ComboBox _model = new() { ItemsSource = new[] { "Claude", "Modello locale" }, SelectedIndex = 0, MinWidth = 150 };
-    private readonly Button _generate = new() { Content = Icons.Label("💡 Genera e aggiungi agli appunti"), IsDefault = true };
+    private readonly Button _generate = new() { Content = Icons.Label("💡 Genera"), IsDefault = true };
     private readonly ProgressBar _busy = new() { IsIndeterminate = true, IsVisible = false, Margin = new Thickness(0, 10, 0, 0) };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
     private readonly StackPanel _results = new() { Spacing = 6, Margin = new Thickness(0, 8, 0, 0) };
+    private readonly StackPanel _chooseButtons = new() { Orientation = Orientation.Horizontal, Spacing = 6, IsVisible = false, Margin = new Thickness(0, 12, 0, 0) };
     private readonly StackPanel _afterButtons = new() { Orientation = Orientation.Horizontal, Spacing = 6, IsVisible = false, Margin = new Thickness(0, 12, 0, 0) };
+    private readonly Button _add = new() { FontWeight = FontWeight.SemiBold };
+    private readonly Button _toggleAll = new();
+    private readonly List<(string Idea, CheckBox Box)> _choices = [];
     private CancellationTokenSource? _running;
     private List<string> _added = [];
 
@@ -73,6 +78,28 @@ public sealed class IdeasWindow : Window
         _afterButtons.Children.Add(undo);
         _afterButtons.Children.Add(close);
 
+        _add.Click += (_, _) => AddChosen();
+        _toggleAll.Click += (_, _) =>
+        {
+            var tick = !_choices.All(c => c.Box.IsChecked == true);
+            foreach (var (_, box) in _choices)
+            {
+                box.IsChecked = tick;
+            }
+        };
+        var discard = new Button { Content = "Non aggiungere niente" };
+        discard.Click += (_, _) =>
+        {
+            _choices.Clear();
+            _results.Children.Clear();
+            _chooseButtons.IsVisible = false;
+            _status.Foreground = (IBrush)Resources["Muted"]!;
+            _status.Text = "Nessuna idea aggiunta: puoi cambiare la richiesta e generarne altre.";
+        };
+        _chooseButtons.Children.Add(_add);
+        _chooseButtons.Children.Add(_toggleAll);
+        _chooseButtons.Children.Add(discard);
+
         _generate.Click += async (_, _) => await GenerateAsync();
 
         var options = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 10, 0, 0) };
@@ -87,8 +114,8 @@ public sealed class IdeasWindow : Window
         top.Children.Add(new TextBlock { Text = "💡 Cosa vorresti aggiungere o migliorare nel progetto?", FontSize = TextSize.Heading, FontWeight = FontWeight.Bold });
         top.Children.Add(new TextBlock
         {
-            Text = "L'AI riceve il progetto (Scheda, Stato attuale, task aperti, fatti e rifiutati) e propone idee nuove, che finiscono "
-                   + "subito in «To-do Appunti». Da lì le porta nel flusso /smista.",
+            Text = "L'AI riceve il progetto (Scheda, Stato attuale, task aperti, fatti e rifiutati) e propone idee nuove: scegli quali "
+                   + "aggiungere a «To-do Appunti». Da lì le porta nel flusso /smista.",
             TextWrapping = TextWrapping.Wrap,
             Foreground = (IBrush)Resources["Muted"]!,
             FontSize = TextSize.Body,
@@ -105,8 +132,10 @@ public sealed class IdeasWindow : Window
         top.Children.Add(_status);
         DockPanel.SetDock(top, Dock.Top);
         DockPanel.SetDock(_afterButtons, Dock.Bottom);
+        DockPanel.SetDock(_chooseButtons, Dock.Bottom);
         panel.Children.Add(top);
         panel.Children.Add(_afterButtons);
+        panel.Children.Add(_chooseButtons);
         panel.Children.Add(new ScrollViewer { Content = _results });
         Content = panel;
 
@@ -152,7 +181,9 @@ public sealed class IdeasWindow : Window
         _generate.IsEnabled = false;
         _busy.IsVisible = true;
         _results.Children.Clear();
+        _choices.Clear();
         _afterButtons.IsVisible = false;
+        _chooseButtons.IsVisible = false;
         _status.Foreground = (IBrush)Resources["Muted"]!;
         _status.Text = useClaude ? "Claude ci sta pensando… (di solito 20-60 secondi)" : "Il modello locale ci sta pensando…";
         _running = new CancellationTokenSource();
@@ -167,18 +198,18 @@ public sealed class IdeasWindow : Window
                 return;
             }
 
-            var day = DateOnly.FromDateTime(DateTime.Today);
-            var lines = ideas.Select(i => IdeaGenerator.ToAppunto(i, day)).ToList();
-            foreach (var line in lines)
-            {
-                VaultWriter.AppendItem(_inboxPath, "Appunti", line);
-            }
-
-            _added = lines;
             _status.Foreground = (IBrush)Resources["Ink"]!;
-            _status.Text = $"✓ {ideas.Count} idee aggiunte a «{Path.GetFileNameWithoutExtension(_inboxPath)}»:";
+            _status.Text = $"Scegli quali aggiungere a «{Path.GetFileNameWithoutExtension(_inboxPath)}» (togli la spunta a quelle che non ti servono):";
             foreach (var idea in ideas)
             {
+                var box = new CheckBox
+                {
+                    IsChecked = true,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Content = new TextBlock { Text = idea, TextWrapping = TextWrapping.Wrap },
+                };
+                box.IsCheckedChanged += (_, _) => RefreshChoice();
+                _choices.Add((idea, box));
                 _results.Children.Add(new Border
                 {
                     Background = (IBrush)Resources["InputBack"]!,
@@ -186,11 +217,12 @@ public sealed class IdeasWindow : Window
                     BorderThickness = new Thickness(3, 0, 0, 0),
                     CornerRadius = new CornerRadius(6),
                     Padding = new Thickness(10, 6),
-                    Child = new SelectableTextBlock { Text = "💡 " + idea, TextWrapping = TextWrapping.Wrap },
+                    Child = box,
                 });
             }
 
-            _afterButtons.IsVisible = true;
+            RefreshChoice();
+            _chooseButtons.IsVisible = true;
         }
         catch (OperationCanceledException)
         {
@@ -207,6 +239,66 @@ public sealed class IdeasWindow : Window
             _busy.IsVisible = false;
             _generate.IsEnabled = true;
         }
+    }
+
+    /// <summary>The add button counts the ticked ideas; the toggle ticks all or none.</summary>
+    private void RefreshChoice()
+    {
+        var ticked = _choices.Count(c => c.Box.IsChecked == true);
+        _add.Content = ticked == _choices.Count ? $"Aggiungi tutte ({ticked})" : $"Aggiungi le scelte ({ticked})";
+        _add.IsEnabled = ticked > 0;
+        _toggleAll.Content = ticked == _choices.Count ? "Togli tutte le spunte" : "Spunta tutte";
+    }
+
+    /// <summary>Writes the ticked ideas into To-do Appunti; the others are dropped.</summary>
+    private void AddChosen()
+    {
+        var day = DateOnly.FromDateTime(DateTime.Today);
+        var chosen = _choices.Where(c => c.Box.IsChecked == true).Select(c => c.Idea).ToList();
+        var lines = new List<string>();
+        try
+        {
+            foreach (var line in chosen.Select(i => IdeaGenerator.ToAppunto(i, day)))
+            {
+                VaultWriter.AppendItem(_inboxPath, "Appunti", line);
+                lines.Add(line);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _status.Foreground = Brushes.IndianRed;
+            _status.Text = $"Non è andata: {ex.Message}" + (lines.Count > 0 ? $" ({lines.Count} idee già aggiunte)" : "");
+        }
+
+        _added = lines;
+        _choices.Clear();
+        _results.Children.Clear();
+        _chooseButtons.IsVisible = false;
+        if (lines.Count == 0)
+        {
+            return;
+        }
+
+        if (lines.Count == chosen.Count)
+        {
+            _status.Foreground = (IBrush)Resources["Ink"]!;
+            _status.Text = $"✓ {lines.Count} idee aggiunte a «{Path.GetFileNameWithoutExtension(_inboxPath)}»:";
+        }
+
+        foreach (var idea in chosen.Take(lines.Count))
+        {
+            _results.Children.Add(new Border
+            {
+                Background = (IBrush)Resources["InputBack"]!,
+                BorderBrush = (IBrush)Resources["MentorAccent"]!,
+                BorderThickness = new Thickness(3, 0, 0, 0),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(10, 6),
+                Child = new SelectableTextBlock { Text = idea, TextWrapping = TextWrapping.Wrap },
+            });
+        }
+
+        _afterButtons.IsVisible = true;
     }
 
     /// <summary>Takes the ideas just added out of the note again (only those lines, if still there as written).</summary>

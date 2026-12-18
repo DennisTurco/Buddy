@@ -364,8 +364,9 @@ the settings window), which overrides them. Window position is kept in `<data>/s
     `Allegati/` that no note uses any more are listed there too.
 - **💡 Nuove idee** (project window side bar, Ctrl+I): describe what you would like to add; Claude (one-off
   `claude -p` in the vault) or the local model proposes 3/5/8 ideas, given the Scheda, Stato attuale and the items
-  already planned, done or rejected. They go straight into To-do Appunti as `- <date> · 💡 idea`; *Togli queste idee*
-  takes them back, *Smista ora* sends `/smista`.
+  already planned, done or rejected. Each comes with a tick box (all ticked): *Aggiungi le scelte* writes only the
+  ticked ones into To-do Appunti as `- <date> · 💡 idea`; *Togli queste idee* takes them back, *Smista ora* sends
+  `/smista`.
 
   **Tags**: each item can have one, written in the note as `[tag:: bug]` (separate from the project's `[tipo:: …]`
   categories). It shows as a coloured label next to the ID; pick it in the side panel (ticket, feature, bug, analisi,

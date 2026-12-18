@@ -17,7 +17,32 @@ public sealed record TrackerIssue(
     string? Status,
     string? Reporter,
     DateOnly? Due,
-    string Url);
+    string Url)
+{
+    /// <summary>The tracker's labels, written as the task's tags.</summary>
+    public IReadOnlyList<string> Labels { get; init; } = [];
+
+    /// <summary>The original estimate ("4h", "1h30"), the task's [stima::]; null when the card has none.</summary>
+    public string? Estimate { get; init; }
+
+    /// <summary>The card this one belongs to (epic, story of a subtask).</summary>
+    public TrackerLink? Parent { get; init; }
+
+    /// <summary>The open cards that block this one: the task is imported as waiting (⏸) for them.</summary>
+    public IReadOnlyList<TrackerLink> BlockedBy { get; init; } = [];
+
+    /// <summary>The other linked cards ("relates to", "duplicates"…), named in the task's context.</summary>
+    public IReadOnlyList<TrackerLink> Related { get; init; } = [];
+
+    /// <summary>The comments, oldest first: clarifications and agreements that are often not in the description.</summary>
+    public IReadOnlyList<TrackerComment> Comments { get; init; } = [];
+}
+
+/// <summary>Another card named by a card (its parent, a blocker, a linked one).</summary>
+public sealed record TrackerLink(string Key, string Summary, string Url);
+
+/// <summary>A comment of a card, as plain text.</summary>
+public sealed record TrackerComment(string Author, string Text, DateOnly? Day);
 
 /// <summary>The Jira API token (see <see cref="SecretFile"/>).</summary>
 public static class JiraToken
@@ -73,7 +98,8 @@ public static class SecretFile
 public sealed class JiraClient(HttpClient http)
 {
     private const int MaxResults = 50;
-    private static readonly string[] Fields = ["summary", "description", "priority", "issuetype", "status", "reporter", "duedate"];
+    private static readonly string[] Fields =
+        ["summary", "description", "priority", "issuetype", "status", "reporter", "duedate", "labels", "timetracking", "parent", "issuelinks", "comment"];
 
     public static bool IsCloud(string baseUrl) => baseUrl.Contains(".atlassian.net", StringComparison.OrdinalIgnoreCase);
 
@@ -150,22 +176,117 @@ public sealed class JiraClient(HttpClient http)
                       && DateOnly.TryParse(dd.GetString(), System.Globalization.CultureInfo.InvariantCulture, out var date)
                 ? date
                 : (DateOnly?)null;
+            var hasFields = fields.ValueKind == JsonValueKind.Object;
+            var (blockedBy, related) = hasFields ? Links(fields, baseUrl) : ([], []);
             return new TrackerIssue(
                 key,
-                fields.ValueKind == JsonValueKind.Object && fields.TryGetProperty("summary", out var s) ? s.GetString() ?? key : key,
-                description.ValueKind switch
-                {
-                    JsonValueKind.String => description.GetString() ?? "",
-                    JsonValueKind.Object => AdfText(description),
-                    _ => "",
-                },
-                fields.ValueKind == JsonValueKind.Object ? Name(fields, "priority") : null,
-                fields.ValueKind == JsonValueKind.Object ? Name(fields, "issuetype") : null,
-                fields.ValueKind == JsonValueKind.Object ? Name(fields, "status") : null,
-                fields.ValueKind == JsonValueKind.Object ? Name(fields, "reporter", "displayName") : null,
+                hasFields && fields.TryGetProperty("summary", out var s) ? s.GetString() ?? key : key,
+                Text(description),
+                hasFields ? Name(fields, "priority") : null,
+                hasFields ? Name(fields, "issuetype") : null,
+                hasFields ? Name(fields, "status") : null,
+                hasFields ? Name(fields, "reporter", "displayName") : null,
                 due,
-                $"{baseUrl}/browse/{key}");
+                $"{baseUrl}/browse/{key}")
+            {
+                Labels = hasFields && fields.TryGetProperty("labels", out var labels) && labels.ValueKind == JsonValueKind.Array
+                    ? labels.EnumerateArray().Where(l => l.ValueKind == JsonValueKind.String).Select(l => l.GetString()!.Trim()).Where(l => l.Length > 0).ToList()
+                    : [],
+                Estimate = hasFields && fields.TryGetProperty("timetracking", out var time) && time.ValueKind == JsonValueKind.Object
+                           && time.TryGetProperty("originalEstimateSeconds", out var seconds) && seconds.TryGetInt64(out var secs) && secs > 0
+                    ? WorkTimer.Format(TimeSpan.FromSeconds(secs))
+                    : null,
+                Parent = hasFields && fields.TryGetProperty("parent", out var parent) ? Link(parent, baseUrl) : null,
+                BlockedBy = blockedBy,
+                Related = related,
+                Comments = hasFields ? Comments(fields) : [],
+            };
         }).Where(i => i.Key.Length > 0).ToList();
+    }
+
+    /// <summary>A description or comment body: plain text (Server) or Atlassian Document Format (Cloud).</summary>
+    private static string Text(JsonElement body) => body.ValueKind switch
+    {
+        JsonValueKind.String => body.GetString() ?? "",
+        JsonValueKind.Object => AdfText(body),
+        _ => "",
+    };
+
+    /// <summary>A linked card ({"key", "fields": {"summary"}}), or null without a key.</summary>
+    private static TrackerLink? Link(JsonElement issue, string baseUrl)
+    {
+        if (issue.ValueKind != JsonValueKind.Object || !issue.TryGetProperty("key", out var k) || k.GetString() is not { Length: > 0 } key)
+        {
+            return null;
+        }
+
+        var summary = issue.TryGetProperty("fields", out var f) && f.ValueKind == JsonValueKind.Object
+                      && f.TryGetProperty("summary", out var s) && s.ValueKind == JsonValueKind.String
+            ? s.GetString() ?? ""
+            : "";
+        return new TrackerLink(key, summary, $"{baseUrl}/browse/{key}");
+    }
+
+    /// <summary>
+    /// The cards that block this one and are not done yet ("Blocks" links where this card is the blocked one), and the
+    /// other linked cards. A blocker already done is left out: it no longer holds the task.
+    /// </summary>
+    private static (IReadOnlyList<TrackerLink> BlockedBy, IReadOnlyList<TrackerLink> Related) Links(JsonElement fields, string baseUrl)
+    {
+        List<TrackerLink> blockedBy = [], related = [];
+        if (!fields.TryGetProperty("issuelinks", out var links) || links.ValueKind != JsonValueKind.Array)
+        {
+            return (blockedBy, related);
+        }
+
+        foreach (var link in links.EnumerateArray().Where(l => l.ValueKind == JsonValueKind.Object))
+        {
+            var blocks = link.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.Object
+                         && type.TryGetProperty("name", out var name) && string.Equals(name.GetString(), "Blocks", StringComparison.OrdinalIgnoreCase);
+            if (link.TryGetProperty("inwardIssue", out var inward) && Link(inward, baseUrl) is { } blocker && blocks)
+            {
+                if (!IsDone(inward))
+                {
+                    blockedBy.Add(blocker);
+                }
+            }
+            else if (Link(link.TryGetProperty("inwardIssue", out var i) ? i : link.TryGetProperty("outwardIssue", out var o) ? o : default, baseUrl) is { } other)
+            {
+                related.Add(other);
+            }
+        }
+
+        return (blockedBy, related);
+    }
+
+    private static bool IsDone(JsonElement issue) =>
+        issue.TryGetProperty("fields", out var f) && f.ValueKind == JsonValueKind.Object
+        && f.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.Object
+        && status.TryGetProperty("statusCategory", out var category) && category.ValueKind == JsonValueKind.Object
+        && category.TryGetProperty("key", out var key) && key.GetString() == "done";
+
+    /// <summary>The comments of the "comment" field ({"comments": [{"author", "body", "created"}]}), oldest first.</summary>
+    private static IReadOnlyList<TrackerComment> Comments(JsonElement fields)
+    {
+        if (!fields.TryGetProperty("comment", out var comment) || comment.ValueKind != JsonValueKind.Object
+            || !comment.TryGetProperty("comments", out var comments) || comments.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        return comments.EnumerateArray().Where(c => c.ValueKind == JsonValueKind.Object).Select(c =>
+        {
+            var author = c.TryGetProperty("author", out var a) && a.ValueKind == JsonValueKind.Object
+                         && a.TryGetProperty("displayName", out var n) && n.ValueKind == JsonValueKind.String
+                ? n.GetString() ?? ""
+                : "";
+            // "2026-11-05T10:12:33.000+0100": the day as written (the offset has no colon, which .NET does not parse).
+            var day = c.TryGetProperty("created", out var created) && created.ValueKind == JsonValueKind.String && created.GetString() is { Length: >= 10 } stamp
+                      && DateOnly.TryParseExact(stamp[..10], "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d)
+                ? d
+                : (DateOnly?)null;
+            return new TrackerComment(author, Text(c.TryGetProperty("body", out var body) ? body : default), day);
+        }).Where(c => c.Text.Trim().Length > 0).ToList();
     }
 
     /// <summary>The plain text of a Jira Cloud description (Atlassian Document Format), paragraphs on their own lines.</summary>
@@ -262,34 +383,62 @@ public static class TrackerImport
         return issues.Where(i => !known.Contains(i.Key) && !links.Contains(i.Url)).ToList();
     }
 
+    /// <summary>The comments written into the task: the latest ones, where the newest agreements are.</summary>
+    private const int CommentsInTask = 3;
+
     /// <summary>
-    /// "- [ ] ABC-12 · 2026-11-06 · Titolo [priorita:: P1] [tag:: ticket, bug]" with the card's link and the start of
-    /// its description as Contesto; "Fatto quando" stays to be defined (/smista or by hand), as the flow asks.
+    /// "- [ ] ABC-12 · 2026-11-06 · Titolo [priorita:: P1] [stima:: 4h] [tag:: ticket, bug, label]" with the card's
+    /// link and the start of its description as Contesto, plus its parent, linked cards and latest comments; a card
+    /// blocked by open cards becomes a ⏸ task waiting for them. "Fatto quando" stays to be defined (/smista or by
+    /// hand), as the flow asks.
     /// </summary>
     public static string ToTask(TrackerIssue issue, DateOnly today)
     {
-        var description = string.Join(' ', issue.Description.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
-        if (description.Length > 300)
-        {
-            description = description[..300].TrimEnd() + "…";
-        }
-
         var tags = new List<string> { "ticket" };
         if (issue.Type is { } type && (type.Contains("bug", StringComparison.OrdinalIgnoreCase) || type.Contains("errore", StringComparison.OrdinalIgnoreCase)))
         {
             tags.Add("bug");
         }
 
-        return BoardEntries.Task(new NewEntry
+        tags.AddRange(issue.Labels.Where(l => !tags.Contains(l, StringComparer.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase));
+
+        var description = Flat(issue.Description, 300);
+        var context = new List<string> { $"[{issue.Key}]({issue.Url})" + (description.Length > 0 ? $" — {description}" : "") };
+        if (issue.Parent is { } parent)
+        {
+            context.Add($"Parte di: {Named(parent)}");
+        }
+
+        if (issue.Related.Count > 0)
+        {
+            context.Add("Collegate: " + string.Join("; ", issue.Related.Select(Named)));
+        }
+
+        context.AddRange(issue.Comments.TakeLast(CommentsInTask).Select(c =>
+            "Commento" + (c.Author.Length > 0 ? $" di {c.Author}" : "") + (c.Day is { } day ? $" ({day:yyyy-MM-dd})" : "") + $": {Flat(c.Text, 300)}"));
+
+        var entry = new NewEntry
         {
             Title = issue.Summary,
             Priority = Priority(issue.Priority),
-            Estimate = "",
+            Estimate = issue.Estimate ?? "",
             Tags = tags,
-            Context = $"[{issue.Key}]({issue.Url})" + (description.Length > 0 ? $" — {description}" : ""),
+            // Blank lines between the parts: each becomes a point under Contesto; a lone part stays on its line.
+            Context = string.Join("\n\n", context),
             DoneWhen = "da definire",
             AssignedBy = issue.Reporter ?? "",
-        }, issue.Key, today);
+            WaitingFor = string.Join("; ", issue.BlockedBy.Select(Named)),
+        };
+        return issue.BlockedBy.Count > 0 ? BoardEntries.WaitingTask(entry, issue.Key) : BoardEntries.Task(entry, issue.Key, today);
+
+        static string Named(TrackerLink link) => $"[{link.Key}]({link.Url})" + (link.Summary.Length > 0 ? $" {Flat(link.Summary, 120)}" : "");
+    }
+
+    /// <summary>The text on one line, cut at <paramref name="max"/> characters.</summary>
+    private static string Flat(string text, int max)
+    {
+        var flat = string.Join(' ', text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+        return flat.Length > max ? flat[..max].TrimEnd() + "…" : flat;
     }
 
     /// <summary>Priority names (English or Italian, Jira or labels) or Azure's 1–4 as P1–P3.</summary>
